@@ -171,7 +171,6 @@ db: asyncpg.Pool
 bot_instance: Bot
 background = set()
 
-# PvP Арена в памяти: {bet: {"players": {uid: name}, "end_ts": int}}
 arena_rooms: dict[int, dict] = {
     2: {"players": {}, "end_ts": 0},
     5: {"players": {}, "end_ts": 0},
@@ -272,19 +271,13 @@ async def start(m: Message, command: CommandObject):
         pass
 
     welcome = (
-        f"⭐ **Добро пожаловать в StarUp!**
-
-"
+        f"⭐ **Добро пожаловать в StarUp!**\n\n"
         f"Открывай бесплатный кейс каждые 24 часа, крути **Фарм-кейс за 1 ⭐**, "
-        f"выбивай **NFT**, побеждай в **Апгрейде** и **PvP-Арене**!
-
-"
+        f"выбивай **NFT**, побеждай в **Апгрейде** и **PvP-Арене**!\n\n"
         f"🎁 Вывод всех подарков и призов — через @{SUPPORT_USER}"
     )
     if start_bonus > 0:
-        welcome += f"
-
-🎉 Тебе начислен приветственный бонус: **+{start_bonus} ⭐**!"
+        welcome += f"\n\n🎉 Тебе начислен приветственный бонус: **+{start_bonus} ⭐**!"
 
     await m.answer(welcome, reply_markup=main_menu(), parse_mode="Markdown")
 
@@ -318,13 +311,9 @@ async def profile_cb(c: CallbackQuery):
     if not u:
         return await c.answer("Нажми /start", show_alert=True)
     await c.message.answer(
-        f"👤 **Профиль**
-"
-        f"🆔 ID: `{u['id']}`
-"
-        f"⭐ Баланс: **{u['avail']} ⭐**
-
-"
+        f"👤 **Профиль**\n"
+        f"🆔 ID: `{u['id']}`\n"
+        f"⭐ Баланс: **{u['avail']} ⭐**\n\n"
         f"Пополнение, игры и кейсы доступны в приложении 👇",
         reply_markup=main_menu(),
         parse_mode="Markdown",
@@ -338,18 +327,11 @@ async def ref_cb(c: CallbackQuery, bot: Bot):
     cnt = await db.fetchval("select count(*) from users where ref_by=$1", c.from_user.id)
     link = f"https://t.me/{me.username}?start=ref{c.from_user.id}"
     await c.message.answer(
-        f"👥 **Партнёрская программа**
-
-"
-        f"• Друг получает **+{REF_BONUS} ⭐** сразу при входе
-"
-        f"• Ты получаешь **+{REF_BONUS} ⭐**, когда друг выполнит {REF_TASKS} задания
-
-"
-        f"Приглашено друзей: **{cnt}**
-"
-        f"Твоя ссылка:
-`{link}`",
+        f"👥 **Партнёрская программа**\n\n"
+        f"• Друг получает **+{REF_BONUS} ⭐** сразу при входе\n"
+        f"• Ты получаешь **+{REF_BONUS} ⭐**, когда друг выполнит {REF_TASKS} задания\n\n"
+        f"Приглашено друзей: **{cnt}**\n"
+        f"Твоя ссылка:\n`{link}`",
         reply_markup=main_menu(),
         parse_mode="Markdown",
     )
@@ -364,9 +346,7 @@ async def withdraw_menu_cb(c: CallbackQuery):
     ]
     rows.append([("💬 Написать @cohoctb", f"url:https://t.me/{SUPPORT_USER}")])
     await c.message.answer(
-        f"🎁 **Вывод призов**
-
-"
+        f"🎁 **Вывод призов**\n\n"
         f"Выбери подарок. После оформления заявки напиши @{SUPPORT_USER} и скинь номер заявки:",
         reply_markup=kb(*rows),
         parse_mode="Markdown",
@@ -397,11 +377,8 @@ async def withdraw_do_cb(c: CallbackQuery, bot: Bot):
             await log(con, uid, -item["price"], f"Вывод подарка: {item['title']}")
 
     await c.message.answer(
-        f"✅ **Заявка №{req_id} создана!**
-
-"
-        f"Приз: **{item['title']}**
-"
+        f"✅ **Заявка №{req_id} создана!**\n\n"
+        f"Приз: **{item['title']}**\n"
         f"Чтобы получить подарок, напиши в ЛС @{SUPPORT_USER} и укажи номер заявки **#{req_id}**.",
         reply_markup=kb([("💬 Забрать у @cohoctb", f"url:https://t.me/{SUPPORT_USER}")]),
         parse_mode="Markdown",
@@ -410,10 +387,8 @@ async def withdraw_do_cb(c: CallbackQuery, bot: Bot):
         uname = f"@{c.from_user.username}" if c.from_user.username else f"ID {uid}"
         await bot.send_message(
             ADMIN_ID,
-            f"🎁 **Новая заявка на вывод #{req_id}**
-"
-            f"Игрок: {uname} (`{uid}`)
-"
+            f"🎁 **Новая заявка на вывод #{req_id}**\n"
+            f"Игрок: {uname} (`{uid}`)\n"
             f"Приз: {item['title']} ({item['price']} ⭐)",
             parse_mode="Markdown",
         )
@@ -497,8 +472,7 @@ async def ton_watcher():
                                             try:
                                                 await bot_instance.send_message(
                                                     uid,
-                                                    f"💎 Получен перевод **{ton_val:.3f} TON**!
-"
+                                                    f"💎 Получен перевод **{ton_val:.3f} TON**!\n"
                                                     f"На ваш баланс зачислено **+{stars_add} ⭐**.",
                                                     parse_mode="Markdown",
                                                 )
@@ -694,10 +668,8 @@ async def api_open_case(request: web.Request):
             uname = f"@{tg_user.get('username')}" if tg_user.get("username") else f"ID {uid}"
             await bot_instance.send_message(
                 ADMIN_ID,
-                f"🎉 **Дроп из кейса #{req_id}!**
-"
-                f"Игрок: {uname} (`{uid}`)
-"
+                f"🎉 **Дроп из кейса #{req_id}!**\n"
+                f"Игрок: {uname} (`{uid}`)\n"
                 f"Приз: **{win['value']}**",
                 parse_mode="Markdown",
             )
@@ -973,10 +945,8 @@ async def api_withdraw(request: web.Request):
         uname = f"@{tg_user.get('username')}" if tg_user.get("username") else f"ID {uid}"
         await bot_instance.send_message(
             ADMIN_ID,
-            f"🎁 **Заявка на вывод #{req_id} (из Mini App)**
-"
-            f"Игрок: {uname} (`{uid}`)
-"
+            f"🎁 **Заявка на вывод #{req_id} (из Mini App)**\n"
+            f"Игрок: {uname} (`{uid}`)\n"
             f"Приз: **{item['title']}** ({item['price']} ⭐)",
             parse_mode="Markdown",
         )
