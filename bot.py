@@ -1,642 +1,832 @@
-import asyncio, hashlib, hmac, json, logging, os, random, time, urllib.parse
-import aiohttp, asyncpg
+import os, asyncio, random, json, hmac, hashlib, time
+from urllib.parse import parse_qsl
+from datetime import datetime, timezone, timedelta
+import asyncpg, aiohttp
 from aiohttp import web
-from aiogram import Bot, Dispatcher, F, Router
-from aiogram.client.default import DefaultBotProperties
-from aiogram.enums import ParseMode
-from aiogram.filters import Command, CommandStart
-from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, LabeledPrice, Message, PreCheckoutQuery, WebAppInfo
+from aiogram import Bot, Dispatcher, types, F
+from aiogram.filters import Command
+from aiogram.types import WebAppInfo, InlineKeyboardMarkup, InlineKeyboardButton, LabeledPrice, PreCheckoutQuery
 
-logging.basicConfig(level=logging.INFO)
-BOT_TOKEN = os.getenv("BOT_TOKEN", "")
-DATABASE_URL = os.getenv("DATABASE_URL", "")
-WEBHOOK_SECRET = os.getenv("WEBHOOK_SECRET", "starup_sec")
+BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
+DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
+WEBHOOK_SECRET = os.getenv("WEBHOOK_SECRET", "starup_secret_77").strip()
+RENDER_EXTERNAL_URL = os.getenv("RENDER_EXTERNAL_URL", "").strip().rstrip("/")
 ADMIN_ID = int(os.getenv("ADMIN_ID", "7027068118"))
-BASE_URL = os.getenv("RENDER_EXTERNAL_URL", "").rstrip("/")
-ADMIN_USER = "cohoctb"
-REQ_CH = "@COHOCTbKANAL"
-TON_ADDR = "UQB4xF12yyVYKw9RWE8fNdle24Mdb9Ex7GjS3gVP_VPgM3KC"
-TON_RATE = 50
-RUB_RATE = 1.5
-START_STICKER = os.getenv("START_STICKER", "CAACAgIAAxkBAAEMY5Fm8v3p6b_h_2s_3p6b_h_2s_3p6b_hAAI")
+TON_WALLET = "UQB4xF12yyVYKw9RWE8fNdle24Mdb9Ex7GjS3gVP_VPgM3KC"
+START_STICKER = os.getenv("START_STICKER", "CAACAgIAAxkBAAEMYzRm8kG5K9v5AAGzV2V8Q_xK_6r5AAJCAQACVp29CgABf_0AAQAB").strip()
+REQ_CHANNEL = "@COHOCTbKANAL"
+OWNER_USER = "@cohoctb"
+NFT_WITHDRAW_FEE = 25
 
-bot = Bot(token=BOT_TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
+bot = Bot(token=BOT_TOKEN)
 dp = Dispatcher()
-router = Router()
-dp.include_router(router)
-pool: asyncpg.Pool = None
-pvp_pot = {"players": [], "end_at": 0, "round": 1}
+pool = None
 
 GIFTS = {
-    "bear": {"name": "Мишка", "emoji": "🧸", "val": 15, "nft": False},
-    "heart": {"name": "Сердце", "emoji": "💝", "val": 15, "nft": False},
-    "rose": {"name": "Роза", "emoji": "🌹", "val": 25, "nft": False},
-    "cake": {"name": "Торт", "emoji": "🎂", "val": 50, "nft": False},
-    "rocket": {"name": "Ракета", "emoji": "🚀", "val": 50, "nft": False},
-    "trophy": {"name": "Кубок", "emoji": "🏆", "val": 100, "nft": False},
-    "ring": {"name": "Кольцо", "emoji": "💍", "val": 100, "nft": False},
-    "diamond": {"name": "Бриллиант", "emoji": "💎", "val": 100, "nft": False},
-    "lolpop": {"name": "Lol Pop NFT", "emoji": "🍭", "val": 150, "nft": True},
-    "calendar": {"name": "Desk Calendar NFT", "emoji": "📅", "val": 180, "nft": True},
-    "candle": {"name": "B-Day Candle NFT", "emoji": "🕯️", "val": 200, "nft": True},
-    "tophat": {"name": "Top Hat NFT", "emoji": "🎩", "val": 350, "nft": True},
-    "watch": {"name": "Swiss Watch NFT", "emoji": "⌚", "val": 550, "nft": True},
-    "signet": {"name": "Signet Ring NFT", "emoji": "💍", "val": 750, "nft": True},
-    "cigar": {"name": "Vintage Cigar NFT", "emoji": "🍾", "val": 1100, "nft": True},
-    "cap": {"name": "Durov's Cap NFT", "emoji": "🧢", "val": 2500, "nft": True},
-    "pepe": {"name": "Plush Pepe NFT", "emoji": "🐸", "val": 8500, "nft": True},
+    "bear": {"name": "Мишка", "emoji": "🧸", "stars": 15, "nft": False},
+    "heart": {"name": "Сердце", "emoji": "💝", "stars": 15, "nft": False},
+    "rose": {"name": "Роза", "emoji": "🌹", "stars": 25, "nft": False},
+    "gift": {"name": "Подарок", "emoji": "🎁", "stars": 25, "nft": False},
+    "cake": {"name": "Торт", "emoji": "🎂", "stars": 50, "nft": False},
+    "rocket": {"name": "Ракета", "emoji": "🚀", "stars": 50, "nft": False},
+    "trophy": {"name": "Кубок", "emoji": "🏆", "stars": 100, "nft": False},
+    "ring": {"name": "Кольцо", "emoji": "💍", "stars": 100, "nft": False},
+    "diamond": {"name": "Бриллиант", "emoji": "💎", "stars": 100, "nft": False},
+    "lolpop": {"name": "Lol Pop NFT", "emoji": "🍭", "stars": 150, "nft": True},
+    "calendar": {"name": "Desk Calendar NFT", "emoji": "📅", "stars": 180, "nft": True},
+    "candle": {"name": "B-Day Candle NFT", "emoji": "🍬", "stars": 200, "nft": True},
+    "tophat": {"name": "Top Hat NFT", "emoji": "🎩", "stars": 350, "nft": True},
+    "watch": {"name": "Swiss Watch NFT", "emoji": "⌚", "stars": 550, "nft": True},
+    "signet": {"name": "Signet Ring NFT", "emoji": "💍", "stars": 750, "nft": True},
+    "cigar": {"name": "Vintage Cigar NFT", "emoji": "🍾", "stars": 1100, "nft": True},
+    "cap": {"name": "Durov's Cap NFT", "emoji": "🧢", "stars": 2500, "nft": True},
+    "pepe": {"name": "Plush Pepe NFT", "emoji": "🐸", "stars": 8500, "nft": True},
 }
 
 CASES = {
-    "free": {"cost": 0, "cur": "stars", "items": [
-        {"t": "stars", "v": 1, "n": "1 ⭐", "e": "⭐", "w": 55},
-        {"t": "stars", "v": 2, "n": "2 ⭐", "e": "⭐", "w": 25},
-        {"t": "stars", "v": 3, "n": "3 ⭐", "e": "🌟", "w": 12},
-        {"t": "stars", "v": 4, "n": "4 ⭐", "e": "🌟", "w": 5},
-        {"t": "stars", "v": 5, "n": "5 ⭐", "e": "💫", "w": 2.5},
-        {"t": "gift", "g": "bear", "n": "Мишка", "e": "🧸", "w": 0.5},
+    "free": {"name": "Бесплатный (24ч)", "cost": 0, "curr": "stars", "items": [
+        {"type": "stars", "val": 1, "label": "1 ⭐", "emoji": "⭐", "w": 55},
+        {"type": "stars", "val": 2, "label": "2 ⭐", "emoji": "⭐", "w": 28},
+        {"type": "stars", "val": 3, "label": "3 ⭐", "emoji": "🌟", "w": 12},
+        {"type": "stars", "val": 5, "label": "5 ⭐", "emoji": "💫", "w": 4},
+        {"type": "gift", "val": "bear", "label": "Мишка", "emoji": "🧸", "w": 1},
     ]},
-    "farm": {"cost": 1, "cur": "stars", "items": [
-        {"t": "stars", "v": 0, "n": "0 ⭐", "e": "💨", "w": 34},
-        {"t": "stars", "v": 1, "n": "1 ⭐", "e": "⭐", "w": 38},
-        {"t": "stars", "v": 2, "n": "2 ⭐", "e": "🌟", "w": 20},
-        {"t": "stars", "v": 3, "n": "3 ⭐", "e": "💫", "w": 6.5},
-        {"t": "stars", "v": 5, "n": "5 ⭐", "e": "🔥", "w": 1.5},
+    "farm": {"name": "Фарм Кейс", "cost": 1, "curr": "stars", "items": [
+        {"type": "stars", "val": 0, "label": "Пусто", "emoji": "💨", "w": 34},
+        {"type": "stars", "val": 1, "label": "1 ⭐", "emoji": "⭐", "w": 40},
+        {"type": "stars", "val": 2, "label": "2 ⭐", "emoji": "🌟", "w": 18},
+        {"type": "stars", "val": 3, "label": "3 ⭐", "emoji": "💫", "w": 6},
+        {"type": "stars", "val": 5, "label": "5 ⭐", "emoji": "🔥", "w": 2},
     ]},
-    "rub": {"cost": 15, "cur": "rub", "items": [
-        {"t": "rub", "v": 5, "n": "5 ₽", "e": "🪙", "w": 45},
-        {"t": "rub", "v": 15, "n": "15 ₽", "e": "💵", "w": 33},
-        {"t": "rub", "v": 30, "n": "30 ₽", "e": "💸", "w": 15},
-        {"t": "rub", "v": 75, "n": "75 ₽", "e": "💰", "w": 5},
-        {"t": "gift", "g": "bear", "n": "Мишка", "e": "🧸", "w": 2},
+    "rub": {"name": "Рублёвый Кейс", "cost": 15, "curr": "rub", "items": [
+        {"type": "rub", "val": 5, "label": "5 ₽", "emoji": "💵", "w": 45},
+        {"type": "rub", "val": 15, "label": "15 ₽", "emoji": "💰", "w": 32},
+        {"type": "rub", "val": 30, "label": "30 ₽", "emoji": "💎", "w": 16},
+        {"type": "rub", "val": 75, "label": "75 ₽", "emoji": "🤑", "w": 5},
+        {"type": "gift", "val": "bear", "label": "Мишка", "emoji": "🧸", "w": 2},
     ]},
-    "ton": {"cost": 10, "cur": "stars", "items": [
-        {"t": "stars", "v": 4, "n": "4 ⭐", "e": "⭐", "w": 44},
-        {"t": "stars", "v": 10, "n": "10 ⭐", "e": "💠", "w": 30},
-        {"t": "gift", "g": "bear", "n": "Мишка", "e": "🧸", "w": 16},
-        {"t": "gift", "g": "rose", "n": "Роза", "e": "🌹", "w": 7.5},
-        {"t": "gift", "g": "rocket", "n": "Ракета", "e": "🚀", "w": 2},
-        {"t": "gift", "g": "diamond", "n": "Бриллиант", "e": "💎", "w": 0.5},
+    "ton": {"name": "TON Case", "cost": 10, "curr": "stars", "items": [
+        {"type": "stars", "val": 4, "label": "4 ⭐", "emoji": "💠", "w": 44},
+        {"type": "stars", "val": 10, "label": "10 ⭐", "emoji": "⭐", "w": 30},
+        {"type": "gift", "val": "bear", "label": "Мишка", "emoji": "🧸", "w": 16},
+        {"type": "gift", "val": "rose", "label": "Роза", "emoji": "🌹", "w": 7.5},
+        {"type": "gift", "val": "rocket", "label": "Ракета", "emoji": "🚀", "w": 2},
+        {"type": "gift", "val": "diamond", "label": "Бриллиант", "emoji": "💎", "w": 0.5},
     ]},
-    "gift": {"cost": 15, "cur": "stars", "items": [
-        {"t": "stars", "v": 6, "n": "6 ⭐", "e": "⭐", "w": 45},
-        {"t": "gift", "g": "bear", "n": "Мишка", "e": "🧸", "w": 25},
-        {"t": "gift", "g": "heart", "n": "Сердце", "e": "💝", "w": 18},
-        {"t": "gift", "g": "rose", "n": "Роза", "e": "🌹", "w": 10},
-        {"t": "gift", "g": "cake", "n": "Торт", "e": "🎂", "w": 2},
+    "giftbox": {"name": "Gift Box", "cost": 15, "curr": "stars", "items": [
+        {"type": "stars", "val": 6, "label": "6 ⭐", "emoji": "⭐", "w": 44},
+        {"type": "gift", "val": "bear", "label": "Мишка", "emoji": "🧸", "w": 28},
+        {"type": "gift", "val": "rose", "label": "Роза", "emoji": "🌹", "w": 18},
+        {"type": "gift", "val": "cake", "label": "Торт", "emoji": "🎂", "w": 8},
+        {"type": "gift", "val": "trophy", "label": "Кубок", "emoji": "🏆", "w": 2},
     ]},
-    "nft": {"cost": 50, "cur": "stars", "items": [
-        {"t": "stars", "v": 15, "n": "15 ⭐", "e": "⭐", "w": 55},
-        {"t": "stars", "v": 25, "n": "25 ⭐", "e": "🌟", "w": 35},
-        {"t": "gift", "g": "lolpop", "n": "Lol Pop NFT", "e": "🍭", "w": 5.5},
-        {"t": "gift", "g": "calendar", "n": "Desk Calendar NFT", "e": "📅", "w": 3},
-        {"t": "gift", "g": "candle", "n": "B-Day Candle NFT", "e": "🕯️", "w": 1.5},
+    "nft": {"name": "Luxury NFT", "cost": 50, "curr": "stars", "items": [
+        {"type": "stars", "val": 10, "label": "10 ⭐", "emoji": "⭐", "w": 45},
+        {"type": "stars", "val": 15, "label": "15 ⭐", "emoji": "🌟", "w": 30},
+        {"type": "stars", "val": 20, "label": "20 ⭐", "emoji": "💫", "w": 15},
+        {"type": "gift", "val": "lolpop", "label": "Lol Pop NFT", "emoji": "🍭", "w": 6},
+        {"type": "gift", "val": "calendar", "label": "Desk Calendar NFT", "emoji": "📅", "w": 3},
+        {"type": "gift", "val": "watch", "label": "Swiss Watch NFT", "emoji": "⌚", "w": 1},
     ]},
-    "durov": {"cost": 150, "cur": "stars", "items": [
-        {"t": "stars", "v": 45, "n": "45 ⭐", "e": "⭐", "w": 52},
-        {"t": "gift", "g": "trophy", "n": "Кубок", "e": "🏆", "w": 36},
-        {"t": "gift", "g": "tophat", "n": "Top Hat NFT", "e": "🎩", "w": 8},
-        {"t": "gift", "g": "watch", "n": "Swiss Watch NFT", "e": "⌚", "w": 3},
-        {"t": "gift", "g": "cap", "n": "Durov's Cap NFT", "e": "🧢", "w": 1},
+    "durov": {"name": "Durov's Case", "cost": 150, "curr": "stars", "items": [
+        {"type": "stars", "val": 45, "label": "45 ⭐", "emoji": "⭐", "w": 55},
+        {"type": "gift", "val": "trophy", "label": "Кубок", "emoji": "🏆", "w": 25},
+        {"type": "gift", "val": "tophat", "label": "Top Hat NFT", "emoji": "🎩", "w": 13},
+        {"type": "gift", "val": "signet", "label": "Signet Ring NFT", "emoji": "💍", "w": 5.5},
+        {"type": "gift", "val": "cap", "label": "Durov's Cap NFT", "emoji": "🧢", "w": 1.5},
     ]},
-    "pepe": {"cost": 500, "cur": "stars", "items": [
-        {"t": "stars", "v": 150, "n": "150 ⭐", "e": "⭐", "w": 55},
-        {"t": "gift", "g": "tophat", "n": "Top Hat NFT", "e": "🎩", "w": 28},
-        {"t": "gift", "g": "signet", "n": "Signet Ring NFT", "e": "💍", "w": 11},
-        {"t": "gift", "g": "cigar", "n": "Vintage Cigar NFT", "e": "🍾", "w": 5},
-        {"t": "gift", "g": "pepe", "n": "Plush Pepe NFT", "e": "🐸", "w": 1},
+    "pepe": {"name": "Pepe Royal", "cost": 500, "curr": "stars", "items": [
+        {"type": "stars", "val": 150, "label": "150 ⭐", "emoji": "⭐", "w": 60},
+        {"type": "gift", "val": "watch", "label": "Swiss Watch NFT", "emoji": "⌚", "w": 24},
+        {"type": "gift", "val": "cigar", "label": "Vintage Cigar NFT", "emoji": "🍾", "w": 11},
+        {"type": "gift", "val": "cap", "label": "Durov's Cap NFT", "emoji": "🧢", "w": 4},
+        {"type": "gift", "val": "pepe", "label": "Plush Pepe NFT", "emoji": "🐸", "w": 1},
     ]},
 }
 
-ADVENT = [
-    {"d": 1, "t": "stars", "v": 1, "n": "1 ⭐"},
-    {"d": 2, "t": "rub", "v": 3, "n": "3 ₽"},
-    {"d": 3, "t": "stars", "v": 2, "n": "2 ⭐"},
-    {"d": 4, "t": "rub", "v": 5, "n": "5 ₽"},
-    {"d": 5, "t": "stars", "v": 3, "n": "3 ⭐"},
-    {"d": 6, "t": "rub", "v": 8, "n": "8 ₽"},
-    {"d": 7, "t": "stars", "v": 5, "n": "5 ⭐"},
-    {"d": 8, "t": "rub", "v": 10, "n": "10 ₽"},
-    {"d": 9, "t": "stars", "v": 4, "n": "4 ⭐"},
-    {"d": 10, "t": "rub", "v": 15, "n": "15 ₽"},
-    {"d": 11, "t": "stars", "v": 6, "n": "6 ⭐"},
-    {"d": 12, "t": "rub", "v": 20, "n": "20 ₽"},
-    {"d": 13, "t": "stars", "v": 8, "n": "8 ⭐"},
-    {"d": 14, "t": "gift", "g": "bear", "n": "🧸 Мишка"},
+ADVENT_REWARDS = [
+    {"day": 1, "type": "stars", "val": 1, "label": "1 ⭐"},
+    {"day": 2, "type": "rub", "val": 3, "label": "3 ₽"},
+    {"day": 3, "type": "stars", "val": 2, "label": "2 ⭐"},
+    {"day": 4, "type": "rub", "val": 5, "label": "5 ₽"},
+    {"day": 5, "type": "stars", "val": 3, "label": "3 ⭐"},
+    {"day": 6, "type": "rub", "val": 8, "label": "8 ₽"},
+    {"day": 7, "type": "stars", "val": 5, "label": "5 ⭐"},
+    {"day": 8, "type": "rub", "val": 10, "label": "10 ₽"},
+    {"day": 9, "type": "stars", "val": 4, "label": "4 ⭐"},
+    {"day": 10, "type": "rub", "val": 15, "label": "15 ₽"},
+    {"day": 11, "type": "stars", "val": 6, "label": "6 ⭐"},
+    {"day": 12, "type": "rub", "val": 20, "label": "20 ₽"},
+    {"day": 13, "type": "stars", "val": 8, "label": "8 ⭐"},
+    {"day": 14, "type": "gift", "val": "bear", "label": "🧸 Мишка"},
 ]
 
-COW_MODES = {
-    "easy": {"safe": 0.72, "mults": [1.22, 1.55, 2.0, 2.6, 3.4, 4.5, 6.0]},
-    "med": {"safe": 0.62, "mults": [1.4, 2.05, 3.1, 4.7, 7.2, 11.0, 17.0]},
-    "hard": {"safe": 0.48, "mults": [1.85, 3.5, 6.8, 13.0, 25.0, 48.0, 95.0]},
+COW_CONFIG = {
+    "easy": {"lanes": 4, "mults": [1.22, 1.48, 1.80, 2.20, 2.70, 3.30, 4.10]},
+    "med":  {"lanes": 3, "mults": [1.38, 1.90, 2.65, 3.70, 5.20, 7.30, 10.5]},
+    "hard": {"lanes": 2, "mults": [1.85, 3.45, 6.40, 12.0, 22.5, 42.0, 80.0]},
 }
+
+cow_sessions = {}
+rocket_sessions = {}
+pvp_pot = {"bets": [], "ends_at": 0, "last_winner": None, "spin_deg": 0}
 
 async def init_db():
     global pool
-    pool = await asyncpg.create_pool(DATABASE_URL)
+    pool = await asyncpg.create_pool(DATABASE_URL, min_size=1, max_size=5)
     async with pool.acquire() as c:
         await c.execute("""
             CREATE TABLE IF NOT EXISTS users (
-                uid BIGINT PRIMARY KEY, name TEXT, username TEXT,
-                avail DOUBLE PRECISION DEFAULT 0, rub DOUBLE PRECISION DEFAULT 0,
-                ref_by BIGINT, refs INT DEFAULT 0, last_free BIGINT DEFAULT 0,
-                adv_day INT DEFAULT 0, adv_last BIGINT DEFAULT 0
+                user_id BIGINT PRIMARY KEY,
+                username TEXT,
+                first_name TEXT,
+                balance INT DEFAULT 0,
+                rub_balance INT DEFAULT 0,
+                ref_by BIGINT,
+                refs_count INT DEFAULT 0,
+                last_free TIMESTAMP,
+                advent_day INT DEFAULT 0,
+                advent_last DATE
             );
-            CREATE TABLE IF NOT EXISTS tasks (id SERIAL PRIMARY KEY, title TEXT, url TEXT, chat TEXT, reward INT DEFAULT 1);
-            CREATE TABLE IF NOT EXISTS user_tasks (uid BIGINT, tid INT, PRIMARY KEY(uid, tid));
-            CREATE TABLE IF NOT EXISTS drops (id SERIAL PRIMARY KEY, uname TEXT, item TEXT, emoji TEXT, ts BIGINT);
-            CREATE TABLE IF NOT EXISTS promos (code TEXT PRIMARY KEY, reward INT, left_uses INT);
-            CREATE TABLE IF NOT EXISTS promo_uses (uid BIGINT, code TEXT, PRIMARY KEY(uid, code));
-            CREATE TABLE IF NOT EXISTS inv (id SERIAL PRIMARY KEY, uid BIGINT, gkey TEXT, status TEXT DEFAULT 'hold');
-            CREATE TABLE IF NOT EXISTS ton_tx (lt TEXT PRIMARY KEY);
+            CREATE TABLE IF NOT EXISTS inventory (
+                id SERIAL PRIMARY KEY,
+                user_id BIGINT,
+                gift_key TEXT,
+                status TEXT DEFAULT 'active',
+                created_at TIMESTAMP DEFAULT NOW()
+            );
+            CREATE TABLE IF NOT EXISTS tasks (
+                id SERIAL PRIMARY KEY,
+                title TEXT,
+                channel TEXT,
+                reward INT DEFAULT 1
+            );
+            CREATE TABLE IF NOT EXISTS user_tasks (
+                user_id BIGINT,
+                task_id INT,
+                PRIMARY KEY (user_id, task_id)
+            );
+            CREATE TABLE IF NOT EXISTS promos (
+                code TEXT PRIMARY KEY,
+                reward INT,
+                uses_left INT
+            );
+            CREATE TABLE IF NOT EXISTS promo_uses (
+                user_id BIGINT,
+                code TEXT,
+                PRIMARY KEY (user_id, code)
+            );
+            CREATE TABLE IF NOT EXISTS drops (
+                id SERIAL PRIMARY KEY,
+                user_name TEXT,
+                item_label TEXT,
+                item_emoji TEXT,
+                created_at TIMESTAMP DEFAULT NOW()
+            );
+            CREATE TABLE IF NOT EXISTS ton_tx (
+                tx_hash TEXT PRIMARY KEY
+            );
         """)
-        for col, typ in [("rub", "DOUBLE PRECISION DEFAULT 0"), ("adv_day", "INT DEFAULT 0"), ("adv_last", "BIGINT DEFAULT 0")]:
-            await c.execute(f"ALTER TABLE users ADD COLUMN IF NOT EXISTS {col} {typ}")
-        if await c.fetchval("SELECT COUNT(*) FROM tasks") == 0:
-            await c.execute("INSERT INTO tasks(title,url,chat,reward) VALUES($1,$2,$3,1)", "Подписка на @COHOCTbKANAL", "https://t.me/COHOCTbKANAL", REQ_CH)
+        cnt = await c.fetchval("SELECT COUNT(*) FROM tasks WHERE channel=$1", REQ_CHANNEL)
+        if cnt == 0:
+            await c.execute("INSERT INTO tasks (title, channel, reward) VALUES ($1, $2, 1)", "Подписка на основной канал", REQ_CHANNEL)
 
-async def log_drop(uname: str, item: str, emoji: str):
-    now = int(time.time())
+async def add_drop(name, label, emoji):
     async with pool.acquire() as c:
-        await c.execute("INSERT INTO drops(uname,item,emoji,ts) VALUES($1,$2,$3,$4)", uname[:14], item, emoji, now)
-        await c.execute("DELETE FROM drops WHERE ts < $1 OR id NOT IN (SELECT id FROM drops ORDER BY id DESC LIMIT 10)", now - 86400)
+        await c.execute("INSERT INTO drops (user_name, item_label, item_emoji) VALUES ($1, $2, $3)", name[:14], label, emoji)
+        await c.execute("DELETE FROM drops WHERE id NOT IN (SELECT id FROM drops ORDER BY id DESC LIMIT 10)")
 
-async def is_sub(uid: int, chat: str) -> bool:
+def verify_tg(init_data: str):
+    if not init_data:
+        return None
+    parsed = dict(parse_qsl(init_data))
+    hash_val = parsed.pop("hash", None)
+    if not hash_val:
+        return None
+    data_check = chr(10).join(f"{k}={v}" for k, v in sorted(parsed.items()))
+    secret = hmac.new(b"WebAppData", BOT_TOKEN.encode(), hashlib.sha256).digest()
+    calc = hmac.new(secret, data_check.encode(), hashlib.sha256).hexdigest()
+    if calc != hash_val:
+        return None
+    return json.loads(parsed.get("user", "{}"))
+
+async def check_sub(user_id: int, channel: str) -> bool:
     try:
-        m = await bot.get_chat_member(chat, uid)
+        m = await bot.get_chat_member(channel, user_id)
         return m.status in ("member", "administrator", "creator")
     except Exception:
         return False
 
-def verify_init(init_data: str) -> dict | None:
-    try:
-        p = dict(urllib.parse.parse_qsl(init_data, strict_parsing=True))
-        h = p.pop("hash", "")
-        dcs = chr(10).join(f"{k}={v}" for k, v in sorted(p.items()))
-        sk = hmac.new(b"WebAppData", BOT_TOKEN.encode(), hashlib.sha256).digest()
-        if hmac.compare_digest(hmac.new(sk, dcs.encode(), hashlib.sha256).hexdigest(), h):
-            return json.loads(p.get("user", "{}"))
-    except Exception:
-        pass
-    return None
+async def ensure_user(u: dict, ref_by=None):
+    uid = int(u["id"])
+    uname = u.get("username") or ""
+    fname = u.get("first_name") or "Игрок"
+    async with pool.acquire() as c:
+        row = await c.fetchrow("SELECT * FROM users WHERE user_id=$1", uid)
+        if not row:
+            await c.execute("INSERT INTO users (user_id, username, first_name, ref_by) VALUES ($1,$2,$3,$4)", uid, uname, fname, ref_by)
+            if ref_by and ref_by != uid:
+                await c.execute("UPDATE users SET balance=balance+1, refs_count=refs_count+1 WHERE user_id=$1", ref_by)
+        else:
+            await c.execute("UPDATE users SET username=$1, first_name=$2 WHERE user_id=$3", uname, fname, uid)
 
-@router.message(CommandStart())
-async def cmd_start(m: Message):
+@dp.message(Command("start"))
+async def cmd_start(m: types.Message):
     args = m.text.split()
     ref = int(args[1]) if len(args) > 1 and args[1].isdigit() else None
-    uid = m.from_user.id
-    async with pool.acquire() as c:
-        u = await c.fetchrow("SELECT uid FROM users WHERE uid=$1", uid)
-        if not u:
-            bonus = 1 if (ref and ref != uid) else 0
-            await c.execute("INSERT INTO users(uid,name,username,avail,ref_by) VALUES($1,$2,$3,$4,$5)",
-                            uid, m.from_user.first_name or "Player", m.from_user.username or "", bonus, ref if ref != uid else None)
-            if ref and ref != uid:
-                await c.execute("UPDATE users SET avail=avail+2, refs=refs+1 WHERE uid=$1", ref)
-                try:
-                    await bot.send_message(ref, f"🎉 Новый реферал <b>{m.from_user.first_name}</b>! Тебе начислено <b>+2 ⭐</b>")
-                except Exception:
-                    pass
-    try:
-        if START_STICKER:
+    await ensure_user(m.from_user.model_dump(), ref)
+    if START_STICKER:
+        try:
             await m.answer_sticker(START_STICKER)
-    except Exception:
-        pass
-    kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="🚀 Открыть StarUp", web_app=WebAppInfo(url=f"{BASE_URL}/app"))]])
-    await m.answer(f"👋 Привет, <b>{m.from_user.first_name}</b>!\n\nКрути кейсы, играй в Коровку, Ракету, Апгрейд и PvP Арену.\nЗа выводом призов пиши @{ADMIN_USER}", reply_markup=kb)
+        except Exception:
+            pass
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="🚀 Открыть StarUp", web_app=WebAppInfo(url=f"{RENDER_EXTERNAL_URL}/app"))],
+        [InlineKeyboardButton(text="📢 Наш канал", url="https://t.me/COHOCTbKANAL")]
+    ])
+    await m.answer(f"👋 Привет, <b>{m.from_user.first_name}</b>!
 
-@router.message(Command("id"))
-async def cmd_id(m: Message):
-    await m.answer(f"🆔 Твой ID: <code>{m.from_user.id}</code>\n⚙️ ADMIN_ID в настройках: <code>{ADMIN_ID}</code>")
+Открывай кейсы, играй в Коровку, Ракету и Апгрейд, забирай подарки и реальные Telegram NFT!", parse_mode="HTML", reply_markup=kb)
 
-@router.message(Command("promo"))
-async def cmd_promo(m: Message):
-    if m.from_user.id != ADMIN_ID:
-        return await m.answer(f"⛔ Нет прав. Твой ID: <code>{m.from_user.id}</code>")
-    p = m.text.split()
-    if len(p) != 4 or not p[2].isdigit() or not p[3].isdigit():
-        return await m.answer("Формат: <code>/promo КОД ЗВЁЗДЫ АКТИВАЦИИ</code>\nПример: <code>/promo RUBUP 2 50</code>")
-    code, rew, uses = p[1].upper(), int(p[2]), int(p[3])
-    async with pool.acquire() as c:
-        await c.execute("INSERT INTO promos(code,reward,left_uses) VALUES($1,$2,$3) ON CONFLICT(code) DO UPDATE SET reward=$2, left_uses=$3", code, rew, uses)
-    await m.answer(f"🎟 Промокод <b>{code}</b> на <b>+{rew} ⭐</b> ({uses} активаций) успешно создан!")
+@dp.message(Command("id"))
+async def cmd_id(m: types.Message):
+    await m.answer(f"Твой ID: <code>{m.from_user.id}</code>
+ADMIN_ID в боте: <code>{ADMIN_ID}</code>", parse_mode="HTML")
 
-@router.message(Command("give"))
-async def cmd_give(m: Message):
+@dp.message(Command("promo"))
+async def cmd_promo(m: types.Message):
     if m.from_user.id != ADMIN_ID:
         return
-    p = m.text.split()
-    if len(p) == 3 and p[1].isdigit():
-        async with pool.acquire() as c:
-            await c.execute("UPDATE users SET avail=avail+$1 WHERE uid=$2", float(p[2]), int(p[1]))
-        await m.answer(f"✅ Начислено {p[2]} ⭐ пользователю <code>{p[1]}</code>")
+    parts = m.text.split()
+    if len(parts) != 4 or not parts[2].isdigit() or not parts[3].isdigit():
+        return await m.answer("Формат: <code>/promo КОД ЗВЁЗДЫ КОЛИЧЕСТВО</code>
+Пример: <code>/promo RUBUP 2 50</code>", parse_mode="HTML")
+    code = parts[1].upper()
+    rew = int(parts[2])
+    uses = int(parts[3])
+    async with pool.acquire() as c:
+        await c.execute("INSERT INTO promos (code, reward, uses_left) VALUES ($1,$2,$3) ON CONFLICT (code) DO UPDATE SET reward=$2, uses_left=$3", code, rew, uses)
+    await m.answer(f"🎟 Промокод <b>{code}</b> (+{rew} ⭐, {uses} акт.) создан!", parse_mode="HTML")
 
-@router.message(Command("addtask"))
-async def cmd_addtask(m: Message):
+@dp.message(Command("give"))
+async def cmd_give(m: types.Message):
     if m.from_user.id != ADMIN_ID:
         return
-    p = m.text.split(maxsplit=3)
-    if len(p) < 4:
-        return await m.answer("Формат: <code>/addtask @username ссылка Название</code>")
+    parts = m.text.split()
+    if len(parts) != 3:
+        return await m.answer("Формат: <code>/give USER_ID СУММА</code>", parse_mode="HTML")
+    uid, amt = int(parts[1]), int(parts[2])
     async with pool.acquire() as c:
-        await c.execute("INSERT INTO tasks(title,url,chat,reward) VALUES($1,$2,$3,1)", p[3], p[2], p[1])
-    await m.answer(f"✅ Задание «{p[3]}» (+1 ⭐) добавлено!")
+        await c.execute("UPDATE users SET balance=GREATEST(0, balance+$1) WHERE user_id=$2", amt, uid)
+    await m.answer(f"✅ Баланс <code>{uid}</code> изменён на {amt} ⭐", parse_mode="HTML")
 
-@router.message(F.sticker)
-async def on_sticker(m: Message):
+@dp.message(Command("addtask"))
+async def cmd_addtask(m: types.Message):
+    if m.from_user.id != ADMIN_ID:
+        return
+    parts = m.text.split(maxsplit=2)
+    if len(parts) < 3:
+        return await m.answer("Формат: <code>/addtask @channel Название</code>", parse_mode="HTML")
+    async with pool.acquire() as c:
+        await c.execute("INSERT INTO tasks (title, channel, reward) VALUES ($1,$2,1)", parts[2], parts[1])
+    await m.answer(f"✅ Задание для {parts[1]} добавлено (+1 ⭐)!")
+
+@dp.message(F.sticker)
+async def on_sticker(m: types.Message):
     if m.from_user.id == ADMIN_ID:
-        await m.answer(f"Sticker ID:\n<code>{m.sticker.file_id}</code>")
+        await m.answer(f"Sticker ID:
+<code>{m.sticker.file_id}</code>", parse_mode="HTML")
 
-@router.pre_checkout_query()
-async def pre_chk(q: PreCheckoutQuery):
+@dp.pre_checkout_query()
+async def on_pre_checkout(q: PreCheckoutQuery):
     await q.answer(ok=True)
 
-@router.message(F.successful_payment)
-async def on_pay(m: Message):
-    pl = m.successful_payment.invoice_payload
+@dp.message(F.successful_payment)
+async def on_paid(m: types.Message):
+    payload = m.successful_payment.invoice_payload
     uid = m.from_user.id
-    if pl.startswith("topup_"):
-        amt = int(pl.split("_")[1])
-        bonus = min(10, amt // 10) if amt >= 10 else 0
-        total = amt + bonus
+    if payload.startswith("topup_"):
+        stars = int(payload.split("_")[1])
+        bonus = min(10, stars // 10) if stars >= 10 else 0
+        total = stars + bonus
         async with pool.acquire() as c:
-            await c.execute("UPDATE users SET avail=avail+$1 WHERE uid=$2", total, uid)
-        b_txt = f" (+{bonus} ⭐ бонус)" if bonus else ""
-        await m.answer(f"✅ Баланс пополнен на <b>+{total} ⭐</b>{b_txt}!")
-    elif pl.startswith("nftfee_"):
-        inv_id = int(pl.split("_")[1])
+            await c.execute("UPDATE users SET balance=balance+$1 WHERE user_id=$2", total, uid)
+        msg = f"💫 Баланс пополнен на <b>{stars} ⭐</b>" + (f" + <b>{bonus} ⭐</b> бонус!" if bonus else "!")
+        await m.answer(msg, parse_mode="HTML")
+    elif payload.startswith("nftfee_"):
+        inv_id = int(payload.split("_")[1])
         async with pool.acquire() as c:
-            row = await c.fetchrow("UPDATE inv SET status='withdraw' WHERE id=$1 AND uid=$2 AND status='hold' RETURNING gkey", inv_id, uid)
-        if row:
-            g = GIFTS[row["gkey"]]
-            await m.answer(f"✅ Комиссия 25 ⭐ оплачена! Заявка на вывод <b>{g['emoji']} {g['name']}</b> создана.\nНапиши @{ADMIN_USER} для получения.")
-            try:
-                await bot.send_message(ADMIN_ID, f"💎 <b>ВЫВОД NFT (оплачено 25⭐)</b>\nИгрок: @{m.from_user.username or uid} (<code>{uid}</code>)\nПодарок: {g['emoji']} {g['name']}")
-            except Exception:
-                pass
+            item = await c.fetchrow("SELECT * FROM inventory WHERE id=$1 AND user_id=$2 AND status='active'", inv_id, uid)
+            if item:
+                await c.execute("UPDATE inventory SET status='withdrawn' WHERE id=$1", inv_id)
+                g = GIFTS.get(item["gift_key"], {"name": item["gift_key"], "emoji": "💎"})
+                await m.answer(f"✅ Комиссия 25 ⭐ оплачена! Заявка на вывод <b>{g['emoji']} {g['name']}</b> создана.
+Напиши {OWNER_USER} за получением!", parse_mode="HTML")
+                await bot.send_message(ADMIN_ID, f"💎 <b>ЗАЯВКА НА ВЫВОД NFT (оплачено 25 ⭐)</b>
+Игрок: @{m.from_user.username} (<code>{uid}</code>)
+Предмет: {g['emoji']} {g['name']}", parse_mode="HTML")
 
-async def settle_pvp():
+async def api_state(request):
+    data = await request.json()
+    u = verify_tg(data.get("initData", ""))
+    if not u:
+        return web.json_response({"ok": False, "error": "auth"}, status=401)
+    await ensure_user(u)
+    uid = int(u["id"])
+    async with pool.acquire() as c:
+        user = await c.fetchrow("SELECT * FROM users WHERE user_id=$1", uid)
+        inv_rows = await c.fetch("SELECT id, gift_key FROM inventory WHERE user_id=$1 AND status='active' ORDER BY id DESC", uid)
+        tasks = await c.fetch("SELECT t.id, t.title, t.channel, t.reward, (ut.user_id IS NOT NULL) as done FROM tasks t LEFT JOIN user_tasks ut ON t.id=ut.task_id AND ut.user_id=$1", uid)
+        drops = await c.fetch("SELECT user_name, item_label, item_emoji FROM drops WHERE created_at > NOW() - INTERVAL '24 hours' ORDER BY id DESC LIMIT 10")
+        top = await c.fetch("SELECT first_name, balance FROM users ORDER BY balance DESC LIMIT 10")
+
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    free_cd = 0
+    if user["last_free"]:
+        diff = (now - user["last_free"]).total_seconds()
+        if diff < 86400:
+            free_cd = int(86400 - diff)
+
+    today = datetime.now(timezone.utc).date()
+    advent_can = (user["advent_last"] != today) and (user["advent_day"] < 14)
+
+    inv = []
+    for r in inv_rows:
+        g = GIFTS.get(r["gift_key"], {"name": r["gift_key"], "emoji": "🎁", "stars": 10, "nft": False})
+        inv.append({"id": r["id"], "key": r["gift_key"], **g})
+
+    return web.json_response({
+        "ok": True,
+        "user": {"id": uid, "name": user["first_name"], "balance": user["balance"], "rub": user["rub_balance"], "refs": user["refs_count"]},
+        "free_cd": free_cd,
+        "cases": CASES,
+        "gifts": GIFTS,
+        "inventory": inv,
+        "tasks": [dict(t) for t in tasks],
+        "drops": [dict(d) for d in drops],
+        "top": [dict(x) for x in top],
+        "advent": {"day": user["advent_day"], "can_claim": advent_can, "rewards": ADVENT_REWARDS},
+        "pvp": pvp_pot,
+        "ton_wallet": TON_WALLET,
+        "owner": OWNER_USER,
+        "bot_username": (await bot.get_me()).username
+    })
+
+async def api_open_case(request):
+    data = await request.json()
+    u = verify_tg(data.get("initData", ""))
+    if not u:
+        return web.json_response({"ok": False})
+    uid = int(u["id"])
+    cid = data.get("case_id", "farm")
+    case = CASES.get(cid)
+    if not case:
+        return web.json_response({"ok": False, "error": "Кейс не найден"})
+
+    async with pool.acquire() as c:
+        user = await c.fetchrow("SELECT * FROM users WHERE user_id=$1", uid)
+        if cid == "free":
+            if not await check_sub(uid, REQ_CHANNEL):
+                return web.json_response({"ok": False, "error": f"Сначала подпишись на {REQ_CHANNEL}"})
+            now = datetime.now(timezone.utc).replace(tzinfo=None)
+            if user["last_free"] and (now - user["last_free"]).total_seconds() < 86400:
+                return web.json_response({"ok": False, "error": "Бесплатный кейс ещё перезаряжается"})
+            await c.execute("UPDATE users SET last_free=$1 WHERE user_id=$2", now, uid)
+        else:
+            if case["curr"] == "rub":
+                if user["rub_balance"] < case["cost"]:
+                    return web.json_response({"ok": False, "error": "Недостаточно рублей"})
+                await c.execute("UPDATE users SET rub_balance=rub_balance-$1 WHERE user_id=$2", case["cost"], uid)
+            else:
+                if user["balance"] < case["cost"]:
+                    return web.json_response({"ok": False, "error": "Недостаточно звёзд"})
+                await c.execute("UPDATE users SET balance=balance-$1 WHERE user_id=$2", case["cost"], uid)
+
+        items = case["items"]
+        win = random.choices(items, weights=[i["w"] for i in items], k=1)[0]
+        if win["type"] == "stars" and win["val"] > 0:
+            await c.execute("UPDATE users SET balance=balance+$1 WHERE user_id=$2", win["val"], uid)
+        elif win["type"] == "rub" and win["val"] > 0:
+            await c.execute("UPDATE users SET rub_balance=rub_balance+$1 WHERE user_id=$2", win["val"], uid)
+        elif win["type"] == "gift":
+            await c.execute("INSERT INTO inventory (user_id, gift_key) VALUES ($1,$2)", uid, win["val"])
+
+        if (win["type"] == "gift") or (win["type"] == "stars" and win["val"] >= 5) or (win["type"] == "rub" and win["val"] >= 30):
+            await add_drop(user["first_name"], win["label"], win["emoji"])
+
+        u_new = await c.fetchrow("SELECT balance, rub_balance FROM users WHERE user_id=$1", uid)
+    return web.json_response({"ok": True, "win": win, "balance": u_new["balance"], "rub": u_new["rub_balance"]})
+
+async def api_cow(request):
+    data = await request.json()
+    u = verify_tg(data.get("initData", ""))
+    if not u:
+        return web.json_response({"ok": False})
+    uid = int(u["id"])
+    action = data.get("action")
+
+    if action == "start":
+        bet = int(data.get("bet", 2))
+        diff = data.get("diff", "easy")
+        cfg = COW_CONFIG.get(diff, COW_CONFIG["easy"])
+        if bet < 1:
+            return web.json_response({"ok": False, "error": "Мин. ставка 1 ⭐"})
+        async with pool.acquire() as c:
+            bal = await c.fetchval("SELECT balance FROM users WHERE user_id=$1", uid)
+            if bal < bet:
+                return web.json_response({"ok": False, "error": "Недостаточно звёзд"})
+            await c.execute("UPDATE users SET balance=balance-$1 WHERE user_id=$2", bet, uid)
+            new_bal = bal - bet
+        cars = [random.randint(0, cfg["lanes"] - 1) for _ in range(7)]
+        cow_sessions[uid] = {"bet": bet, "diff": diff, "step": 0, "cars": cars}
+        return web.json_response({"ok": True, "step": 0, "mult": 1.0, "balance": new_bal})
+
+    sess = cow_sessions.get(uid)
+    if not sess:
+        return web.json_response({"ok": False, "error": "Игра не начата"})
+    cfg = COW_CONFIG[sess["diff"]]
+
+    if action == "step":
+        lane = int(data.get("lane", 0))
+        step = sess["step"]
+        car_lane = sess["cars"][step]
+        if lane == car_lane:
+            del cow_sessions[uid]
+            return web.json_response({"ok": True, "hit": True, "car_lane": car_lane})
+        sess["step"] += 1
+        mult = cfg["mults"][sess["step"] - 1]
+        win_amt = max(1, int(round(sess["bet"] * mult)))
+        if sess["step"] >= 7:
+            del cow_sessions[uid]
+            async with pool.acquire() as c:
+                await c.execute("UPDATE users SET balance=balance+$1 WHERE user_id=$2", win_amt, uid)
+                new_bal = await c.fetchval("SELECT balance FROM users WHERE user_id=$1", uid)
+            await add_drop(u.get("first_name", "Игрок"), f"{win_amt} ⭐ (Коровка)", "🐮")
+            return web.json_response({"ok": True, "hit": False, "finished": True, "car_lane": car_lane, "win": win_amt, "balance": new_bal})
+        return web.json_response({"ok": True, "hit": False, "finished": False, "car_lane": car_lane, "step": sess["step"], "mult": mult, "win": win_amt})
+
+    if action == "cashout":
+        if sess["step"] == 0:
+            return web.json_response({"ok": False, "error": "Сделай хотя бы 1 шаг"})
+        mult = cfg["mults"][sess["step"] - 1]
+        win_amt = max(1, int(round(sess["bet"] * mult)))
+        del cow_sessions[uid]
+        async with pool.acquire() as c:
+            await c.execute("UPDATE users SET balance=balance+$1 WHERE user_id=$2", win_amt, uid)
+            new_bal = await c.fetchval("SELECT balance FROM users WHERE user_id=$1", uid)
+        if win_amt >= 5:
+            await add_drop(u.get("first_name", "Игрок"), f"{win_amt} ⭐ (Коровка)", "🐮")
+        return web.json_response({"ok": True, "win": win_amt, "balance": new_bal})
+
+    return web.json_response({"ok": False})
+
+async def api_rocket(request):
+    data = await request.json()
+    u = verify_tg(data.get("initData", ""))
+    if not u:
+        return web.json_response({"ok": False})
+    uid = int(u["id"])
+    action = data.get("action")
+
+    if action == "start":
+        bet = int(data.get("bet", 2))
+        if bet < 1:
+            return web.json_response({"ok": False, "error": "Мин. ставка 1 ⭐"})
+        async with pool.acquire() as c:
+            bal = await c.fetchval("SELECT balance FROM users WHERE user_id=$1", uid)
+            if bal < bet:
+                return web.json_response({"ok": False, "error": "Недостаточно звёзд"})
+            await c.execute("UPDATE users SET balance=balance-$1 WHERE user_id=$2", bet, uid)
+            new_bal = bal - bet
+        r = random.random()
+        if r < 0.08:
+            crash = 1.00
+        else:
+            crash = round(min(25.0, 0.92 / (1.0 - r)), 2)
+        rocket_sessions[uid] = {"bet": bet, "crash": crash, "started": time.time()}
+        return web.json_response({"ok": True, "crash": crash, "balance": new_bal})
+
+    if action == "cashout":
+        sess = rocket_sessions.get(uid)
+        if not sess:
+            return web.json_response({"ok": False, "error": "Полёт не активен"})
+        mult = float(data.get("mult", 1.0))
+        del rocket_sessions[uid]
+        if mult > sess["crash"] or mult < 1.01:
+            return web.json_response({"ok": False, "error": "Ракета уже взорвалась!"})
+        win_amt = max(1, int(round(sess["bet"] * mult)))
+        async with pool.acquire() as c:
+            await c.execute("UPDATE users SET balance=balance+$1 WHERE user_id=$2", win_amt, uid)
+            new_bal = await c.fetchval("SELECT balance FROM users WHERE user_id=$1", uid)
+        if win_amt >= 5:
+            await add_drop(u.get("first_name", "Игрок"), f"{win_amt} ⭐ (x{mult})", "🚀")
+        return web.json_response({"ok": True, "win": win_amt, "balance": new_bal})
+
+    return web.json_response({"ok": False})
+
+async def api_upgrade(request):
+    data = await request.json()
+    u = verify_tg(data.get("initData", ""))
+    if not u:
+        return web.json_response({"ok": False})
+    uid = int(u["id"])
+    inv_id = data.get("inv_id")
+    bet_stars = int(data.get("bet_stars", 0))
+    target_gift = data.get("target_gift")
+    mult = float(data.get("mult", 2.0))
+
+    async with pool.acquire() as c:
+        if inv_id:
+            item = await c.fetchrow("SELECT * FROM inventory WHERE id=$1 AND user_id=$2 AND status='active'", int(inv_id), uid)
+            if not item:
+                return web.json_response({"ok": False, "error": "Предмет не найден"})
+            stake_val = GIFTS[item["gift_key"]]["stars"]
+            await c.execute("UPDATE inventory SET status='upgraded' WHERE id=$1", int(inv_id))
+        else:
+            if bet_stars < 1:
+                return web.json_response({"ok": False, "error": "Мин. ставка 1 ⭐"})
+            bal = await c.fetchval("SELECT balance FROM users WHERE user_id=$1", uid)
+            if bal < bet_stars:
+                return web.json_response({"ok": False, "error": "Недостаточно звёзд"})
+            await c.execute("UPDATE users SET balance=balance-$1 WHERE user_id=$2", bet_stars, uid)
+            stake_val = bet_stars
+
+        if target_gift and target_gift in GIFTS:
+            target_val = GIFTS[target_gift]["stars"]
+            if target_val <= stake_val:
+                return web.json_response({"ok": False, "error": "Цель должна быть дороже ставки"})
+            chance = round(min(80.0, max(1.0, (stake_val / target_val) * 88.0)), 1)
+        else:
+            target_gift = None
+            target_val = int(round(stake_val * mult))
+            chance = round(min(80.0, max(5.0, 88.0 / mult)), 1)
+
+        roll = round(random.uniform(0, 100), 2)
+        won = roll <= chance
+        if won:
+            if target_gift:
+                await c.execute("INSERT INTO inventory (user_id, gift_key) VALUES ($1,$2)", uid, target_gift)
+                g = GIFTS[target_gift]
+                await add_drop(u.get("first_name", "Игрок"), g["name"], g["emoji"])
+            else:
+                await c.execute("UPDATE users SET balance=balance+$1 WHERE user_id=$2", target_val, uid)
+                if target_val >= 5:
+                    await add_drop(u.get("first_name", "Игрок"), f"{target_val} ⭐ (Апгрейд)", "⚡")
+        new_bal = await c.fetchval("SELECT balance FROM users WHERE user_id=$1", uid)
+    return web.json_response({"ok": True, "won": won, "roll": roll, "chance": chance, "balance": new_bal})
+
+async def api_pvp_bet(request):
+    data = await request.json()
+    u = verify_tg(data.get("initData", ""))
+    if not u:
+        return web.json_response({"ok": False})
+    uid = int(u["id"])
+    bet = int(data.get("bet", 2))
+    if bet < 1:
+        return web.json_response({"ok": False, "error": "Мин. ставка 1 ⭐"})
+    async with pool.acquire() as c:
+        bal = await c.fetchval("SELECT balance FROM users WHERE user_id=$1", uid)
+        if bal < bet:
+            return web.json_response({"ok": False, "error": "Недостаточно звёзд"})
+        await c.execute("UPDATE users SET balance=balance-$1 WHERE user_id=$2", bet, uid)
+        new_bal = bal - bet
+
+    colors = ["#3b82f6", "#ec4899", "#10b981", "#f59e0b", "#8b5cf6", "#ef4444"]
+    existing = next((b for b in pvp_pot["bets"] if b["uid"] == uid), None)
+    if existing:
+        existing["bet"] += bet
+    else:
+        pvp_pot["bets"].append({"uid": uid, "name": u.get("first_name", "Игрок")[:12], "bet": bet, "color": colors[len(pvp_pot["bets"]) % len(colors)]})
+
+    if len(pvp_pot["bets"]) >= 2 and pvp_pot["ends_at"] == 0:
+        pvp_pot["ends_at"] = int(time.time()) + 20
+
+    return web.json_response({"ok": True, "pvp": pvp_pot, "balance": new_bal})
+
+async def pvp_loop():
     while True:
         await asyncio.sleep(1)
-        if pvp_pot["players"] and pvp_pot["end_at"] > 0 and time.time() >= pvp_pot["end_at"]:
-            pls = pvp_pot["players"]
-            tot = sum(p["bet"] for p in pls)
-            r = random.uniform(0, tot)
-            acc = 0
-            win = pls[0]
-            for p in pls:
-                acc += p["bet"]
-                if r <= acc:
-                    win = p
-                    break
-            prize = round(tot * 0.9, 2) if len(pls) > 1 else tot
-            async with pool.acquire() as c:
-                await c.execute("UPDATE users SET avail=avail+$1 WHERE uid=$2", prize, win["uid"])
-            if len(pls) > 1:
-                await log_drop(win["name"], f"Арена {prize}⭐", "⚔️")
-            pvp_pot["players"] = []
-            pvp_pot["end_at"] = 0
-            pvp_pot["round"] += 1
+        if pvp_pot["ends_at"] > 0 and time.time() >= pvp_pot["ends_at"]:
+            bets = pvp_pot["bets"]
+            if len(bets) >= 2:
+                total = sum(b["bet"] for b in bets)
+                prize = max(1, int(total * 0.9))
+                stop_deg = random.randint(0, 359)
+                acc = 0.0
+                winner = bets[-1]
+                for b in bets:
+                    span = (b["bet"] / total) * 360.0
+                    if acc <= stop_deg < acc + span:
+                        winner = b
+                        break
+                    acc += span
+                async with pool.acquire() as c:
+                    await c.execute("UPDATE users SET balance=balance+$1 WHERE user_id=$2", prize, winner["uid"])
+                await add_drop(winner["name"], f"{prize} ⭐ (PvP Арена)", "⚔️")
+                pvp_pot["last_winner"] = {"name": winner["name"], "prize": prize, "deg": stop_deg}
+            pvp_pot["bets"] = []
+            pvp_pot["ends_at"] = 0
+
+async def api_advent_claim(request):
+    data = await request.json()
+    u = verify_tg(data.get("initData", ""))
+    if not u:
+        return web.json_response({"ok": False})
+    uid = int(u["id"])
+    today = datetime.now(timezone.utc).date()
+    async with pool.acquire() as c:
+        user = await c.fetchrow("SELECT * FROM users WHERE user_id=$1", uid)
+        if user["advent_last"] == today or user["advent_day"] >= 14:
+            return web.json_response({"ok": False, "error": "Сегодняшняя награда уже получена"})
+        next_day = user["advent_day"] + 1
+        rew = ADVENT_REWARDS[next_day - 1]
+        if rew["type"] == "stars":
+            await c.execute("UPDATE users SET balance=balance+$1, advent_day=$2, advent_last=$3 WHERE user_id=$4", rew["val"], next_day, today, uid)
+        elif rew["type"] == "rub":
+            await c.execute("UPDATE users SET rub_balance=rub_balance+$1, advent_day=$2, advent_last=$3 WHERE user_id=$4", rew["val"], next_day, today, uid)
+        else:
+            await c.execute("INSERT INTO inventory (user_id, gift_key) VALUES ($1,$2)", uid, rew["val"])
+            await c.execute("UPDATE users SET advent_day=$1, advent_last=$2 WHERE user_id=$3", next_day, today, uid)
+    return web.json_response({"ok": True, "reward": rew, "day": next_day})
+
+async def api_promo(request):
+    data = await request.json()
+    u = verify_tg(data.get("initData", ""))
+    if not u:
+        return web.json_response({"ok": False})
+    uid = int(u["id"])
+    code = data.get("code", "").strip().upper()
+    async with pool.acquire() as c:
+        p = await c.fetchrow("SELECT * FROM promos WHERE code=$1 AND uses_left > 0", code)
+        if not p:
+            return web.json_response({"ok": False, "error": "Промокод не найден или закончился"})
+        used = await c.fetchval("SELECT 1 FROM promo_uses WHERE user_id=$1 AND code=$2", uid, code)
+        if used:
+            return web.json_response({"ok": False, "error": "Ты уже активировал этот промокод"})
+        await c.execute("INSERT INTO promo_uses (user_id, code) VALUES ($1,$2)", uid, code)
+        await c.execute("UPDATE promos SET uses_left=uses_left-1 WHERE code=$1", code)
+        await c.execute("UPDATE users SET balance=balance+$1 WHERE user_id=$2", p["reward"], uid)
+        bal = await c.fetchval("SELECT balance FROM users WHERE user_id=$1", uid)
+    return web.json_response({"ok": True, "reward": p["reward"], "balance": bal})
+
+async def api_task_check(request):
+    data = await request.json()
+    u = verify_tg(data.get("initData", ""))
+    if not u:
+        return web.json_response({"ok": False})
+    uid = int(u["id"])
+    tid = int(data.get("task_id", 0))
+    async with pool.acquire() as c:
+        task = await c.fetchrow("SELECT * FROM tasks WHERE id=$1", tid)
+        if not task:
+            return web.json_response({"ok": False, "error": "Задание не найдено"})
+        done = await c.fetchval("SELECT 1 FROM user_tasks WHERE user_id=$1 AND task_id=$2", uid, tid)
+        if done:
+            return web.json_response({"ok": False, "error": "Уже выполнено"})
+        if not await check_sub(uid, task["channel"]):
+            return web.json_response({"ok": False, "error": f"Подпишись на {task['channel']}"})
+        await c.execute("INSERT INTO user_tasks (user_id, task_id) VALUES ($1,$2)", uid, tid)
+        await c.execute("UPDATE users SET balance=balance+$1 WHERE user_id=$2", task["reward"], uid)
+        bal = await c.fetchval("SELECT balance FROM users WHERE user_id=$1", uid)
+    return web.json_response({"ok": True, "balance": bal})
+
+async def api_exchange(request):
+    data = await request.json()
+    u = verify_tg(data.get("initData", ""))
+    if not u:
+        return web.json_response({"ok": False})
+    uid = int(u["id"])
+    direction = data.get("dir", "to_rub")
+    amt = int(data.get("amount", 0))
+    if amt < 2:
+        return web.json_response({"ok": False, "error": "Минимум 2"})
+    async with pool.acquire() as c:
+        user = await c.fetchrow("SELECT balance, rub_balance FROM users WHERE user_id=$1", uid)
+        if direction == "to_rub":
+            if user["balance"] < amt:
+                return web.json_response({"ok": False, "error": "Недостаточно звёзд"})
+            rub_add = int(amt * 1.5)
+            await c.execute("UPDATE users SET balance=balance-$1, rub_balance=rub_balance+$2 WHERE user_id=$3", amt, rub_add, uid)
+        else:
+            if user["rub_balance"] < amt:
+                return web.json_response({"ok": False, "error": "Недостаточно рублей"})
+            stars_add = max(1, int(amt // 1.5))
+            await c.execute("UPDATE users SET rub_balance=rub_balance-$1, balance=balance+$2 WHERE user_id=$3", amt, stars_add, uid)
+        u_new = await c.fetchrow("SELECT balance, rub_balance FROM users WHERE user_id=$1", uid)
+    return web.json_response({"ok": True, "balance": u_new["balance"], "rub": u_new["rub_balance"]})
+
+async def api_inv_action(request):
+    data = await request.json()
+    u = verify_tg(data.get("initData", ""))
+    if not u:
+        return web.json_response({"ok": False})
+    uid = int(u["id"])
+    inv_id = int(data.get("inv_id", 0))
+    act = data.get("action")
+    async with pool.acquire() as c:
+        item = await c.fetchrow("SELECT * FROM inventory WHERE id=$1 AND user_id=$2 AND status='active'", inv_id, uid)
+        if not item:
+            return web.json_response({"ok": False, "error": "Предмет не найден"})
+        g = GIFTS.get(item["gift_key"], {"name": item["gift_key"], "emoji": "🎁", "stars": 10, "nft": False})
+        if act == "sell":
+            await c.execute("UPDATE inventory SET status='sold' WHERE id=$1", inv_id)
+            await c.execute("UPDATE users SET balance=balance+$1 WHERE user_id=$2", g["stars"], uid)
+            bal = await c.fetchval("SELECT balance FROM users WHERE user_id=$1", uid)
+            return web.json_response({"ok": True, "balance": bal})
+        if act == "withdraw":
+            if g.get("nft"):
+                link = await bot.create_invoice_link(
+                    title=f"Комиссия вывода {g['name']}",
+                    description="Оплата комиссии сети Telegram за отправку NFT подарка",
+                    payload=f"nftfee_{inv_id}",
+                    currency="XTR",
+                    prices=[LabeledPrice(label="Комиссия NFT", amount=NFT_WITHDRAW_FEE)]
+                )
+                return web.json_response({"ok": True, "need_invoice": True, "invoice_link": link})
+            await c.execute("UPDATE inventory SET status='withdrawn' WHERE id=$1", inv_id)
+            await bot.send_message(ADMIN_ID, f"🎁 <b>ЗАЯВКА НА ВЫВОД ПОДАРКА</b>
+Игрок: @{u.get('username')} (<code>{uid}</code>)
+Подарок: {g['emoji']} {g['name']}", parse_mode="HTML")
+            return web.json_response({"ok": True, "need_invoice": False})
+    return web.json_response({"ok": False})
+
+async def api_invoice(request):
+    data = await request.json()
+    u = verify_tg(data.get("initData", ""))
+    if not u:
+        return web.json_response({"ok": False})
+    stars = max(1, min(2500, int(data.get("stars", 10))))
+    bonus = min(10, stars // 10) if stars >= 10 else 0
+    link = await bot.create_invoice_link(
+        title=f"Пополнение {stars} ⭐" + (f" (+{bonus} ⭐ бонус)" if bonus else ""),
+        description="Пополнение баланса в StarUp",
+        payload=f"topup_{stars}",
+        currency="XTR",
+        prices=[LabeledPrice(label=f"{stars + bonus} Stars", amount=stars)]
+    )
+    return web.json_response({"ok": True, "link": link})
 
 async def ton_watcher():
     while True:
-        await asyncio.sleep(20)
-        if not pool:
-            continue
+        await asyncio.sleep(25)
         try:
+            url = f"https://toncenter.com/api/v2/getTransactions?address={TON_WALLET}&limit=10"
             async with aiohttp.ClientSession() as s:
-                async with s.get(f"https://toncenter.com/api/v2/getTransactions?address={TON_ADDR}&limit=10") as r:
-                    data = await r.json()
-            for tx in data.get("result", []):
-                lt = str(tx.get("transaction_id", {}).get("lt", ""))
-                in_m = tx.get("in_msg", {})
-                val = int(in_m.get("value", 0))
-                msg = str(in_m.get("message", "")).strip()
-                if val > 0 and msg.startswith("star") and msg[4:].isdigit():
+                async with s.get(url, timeout=10) as resp:
+                    js = await resp.json()
+            for tx in js.get("result", []):
+                h = tx.get("transaction_id", {}).get("hash")
+                in_msg = tx.get("in_msg", {})
+                val = int(in_msg.get("value", 0))
+                msg = str(in_msg.get("message", "")).strip()
+                if h and val > 0 and msg.startswith("star") and msg[4:].isdigit():
+                    uid = int(msg[4:])
+                    stars = max(1, int((val / 1e9) * 50))
                     async with pool.acquire() as c:
-                        if not await c.fetchval("SELECT lt FROM ton_tx WHERE lt=$1", lt):
-                            await c.execute("INSERT INTO ton_tx(lt) VALUES($1)", lt)
-                            stars = round((val / 1e9) * TON_RATE, 2)
-                            uid = int(msg[4:])
-                            await c.execute("UPDATE users SET avail=avail+$1 WHERE uid=$2", stars, uid)
+                        exists = await c.fetchval("SELECT 1 FROM ton_tx WHERE tx_hash=$1", h)
+                        if not exists:
+                            await c.execute("INSERT INTO ton_tx (tx_hash) VALUES ($1)", h)
+                            await c.execute("UPDATE users SET balance=balance+$1 WHERE user_id=$2", stars, uid)
                             try:
-                                await bot.send_message(uid, f"💎 Получен перевод TON! Зачислено <b>+{stars} ⭐</b>")
+                                await bot.send_message(uid, f"💎 Пополнение TON подтверждено! Начислено <b>{stars} ⭐</b>", parse_mode="HTML")
                             except Exception:
                                 pass
         except Exception:
             pass
 
-async def api_state(req):
-    d = await req.json()
-    u = verify_init(d.get("initData", ""))
-    if not u:
-        return web.json_response({"ok": False}, status=403)
-    uid = u["id"]
-    now = int(time.time())
-    async with pool.acquire() as c:
-        row = await c.fetchrow("SELECT * FROM users WHERE uid=$1", uid)
-        if not row:
-            await c.execute("INSERT INTO users(uid,name,username) VALUES($1,$2,$3)", uid, u.get("first_name", "Player"), u.get("username", ""))
-            row = await c.fetchrow("SELECT * FROM users WHERE uid=$1", uid)
-        tasks = [dict(r) for r in await c.fetch("SELECT t.id,t.title,t.url,t.reward,(ut.uid IS NOT NULL) AS done FROM tasks t LEFT JOIN user_tasks ut ON t.id=ut.tid AND ut.uid=$1", uid)]
-        inv = [dict(r) for r in await c.fetch("SELECT id,gkey FROM inv WHERE uid=$1 AND status='hold' ORDER BY id DESC", uid)]
-        drops = [dict(r) for r in await c.fetch("SELECT uname,item,emoji FROM drops WHERE ts>$1 ORDER BY id DESC LIMIT 10", now - 86400)]
-    for it in inv:
-        it.update(GIFTS.get(it["gkey"], {}))
-    free_cd = max(0, 86400 - (now - row["last_free"]))
-    adv_ready = (now - row["adv_last"]) >= 86400 and row["adv_day"] < len(ADVENT)
-    return web.json_response({
-        "ok": True, "uid": uid, "avail": round(row["avail"], 2), "rub": round(row["rub"], 2),
-        "refs": row["refs"], "free_cd": free_cd, "tasks": tasks, "inv": inv, "drops": drops,
-        "cases": CASES, "gifts": GIFTS, "ton_addr": TON_ADDR, "ton_rate": TON_RATE, "rub_rate": RUB_RATE,
-        "admin_user": ADMIN_USER, "bot_user": (await bot.get_me()).username,
-        "advent": ADVENT, "adv_day": row["adv_day"], "adv_ready": adv_ready,
-        "pvp": {"players": pvp_pot["players"], "left": max(0, int(pvp_pot["end_at"] - time.time())) if pvp_pot["end_at"] else 0}
-    })
-
-async def api_open_case(req):
-    d = await req.json()
-    u = verify_init(d.get("initData", ""))
-    if not u:
-        return web.json_response({"ok": False})
-    uid, cid = u["id"], d.get("cid", "farm")
-    cs = CASES.get(cid)
-    if not cs:
-        return web.json_response({"ok": False, "err": "Нет кейса"})
-    now = int(time.time())
-    async with pool.acquire() as c:
-        row = await c.fetchrow("SELECT * FROM users WHERE uid=$1", uid)
-        if cid == "free":
-            if now - row["last_free"] < 86400:
-                return web.json_response({"ok": False, "err": "Ещё не прошло 24 часа"})
-            if not await is_sub(uid, REQ_CH):
-                return web.json_response({"ok": False, "err": f"Подпишись на {REQ_CH}"})
-            await c.execute("UPDATE users SET last_free=$1 WHERE uid=$2", now, uid)
-        else:
-            col = "rub" if cs["cur"] == "rub" else "avail"
-            if row[col] < cs["cost"]:
-                return web.json_response({"ok": False, "err": "Недостаточно средств"})
-            await c.execute(f"UPDATE users SET {col}={col}-$1 WHERE uid=$2", cs["cost"], uid)
-        items = cs["items"]
-        win = random.choices(items, weights=[x["w"] for x in items])[0]
-        if win["t"] == "stars" and win["v"] > 0:
-            await c.execute("UPDATE users SET avail=avail+$1 WHERE uid=$2", win["v"], uid)
-        elif win["t"] == "rub" and win["v"] > 0:
-            await c.execute("UPDATE users SET rub=rub+$1 WHERE uid=$2", win["v"], uid)
-        elif win["t"] == "gift":
-            await c.execute("INSERT INTO inv(uid,gkey) VALUES($1,$2)", uid, win["g"])
-    if win.get("v", 1) > 0:
-        await log_drop(u.get("first_name", "Player"), win["n"], win["e"])
-    return web.json_response({"ok": True, "win": win})
-
-async def api_cow(req):
-    d = await req.json()
-    u = verify_init(d.get("initData", ""))
-    if not u:
-        return web.json_response({"ok": False})
-    uid, mode = u["id"], d.get("mode", "easy")
-    bet, step = float(d.get("bet", 1)), int(d.get("step", 1))
-    cfg = COW_MODES.get(mode, COW_MODES["easy"])
-    if bet < 1 or step < 1 or step > len(cfg["mults"]):
-        return web.json_response({"ok": False, "err": "Неверная ставка"})
-    if step == 1:
-        async with pool.acquire() as c:
-            if await c.fetchval("SELECT avail FROM users WHERE uid=$1", uid) < bet:
-                return web.json_response({"ok": False, "err": "Мало звёзд"})
-            await c.execute("UPDATE users SET avail=avail-$1 WHERE uid=$2", bet, uid)
-    alive = random.random() < cfg["safe"]
-    mult = cfg["mults"][step - 1]
-    return web.json_response({"ok": True, "alive": alive, "mult": mult, "win": round(bet * mult, 2)})
-
-async def api_cow_claim(req):
-    d = await req.json()
-    u = verify_init(d.get("initData", ""))
-    if not u:
-        return web.json_response({"ok": False})
-    win = round(float(d.get("win", 0)), 2)
-    if win > 0:
-        async with pool.acquire() as c:
-            await c.execute("UPDATE users SET avail=avail+$1 WHERE uid=$2", win, u["id"])
-        await log_drop(u.get("first_name", "Player"), f"Коровка {win}⭐", "🐮")
-    return web.json_response({"ok": True})
-
-async def api_rocket_start(req):
-    d = await req.json()
-    u = verify_init(d.get("initData", ""))
-    if not u:
-        return web.json_response({"ok": False})
-    bet = float(d.get("bet", 1))
-    if bet < 1:
-        return web.json_response({"ok": False, "err": "Мин. ставка 1 ⭐"})
-    async with pool.acquire() as c:
-        if await c.fetchval("SELECT avail FROM users WHERE uid=$1", u["id"]) < bet:
-            return web.json_response({"ok": False, "err": "Мало звёзд"})
-        await c.execute("UPDATE users SET avail=avail-$1 WHERE uid=$2", bet, u["id"])
-    r = random.random()
-    crash = 1.0 if r < 0.08 else round(min(25.0, 0.92 / (1.0 - r)), 2)
-    return web.json_response({"ok": True, "crash": max(1.01, crash)})
-
-async def api_rocket_claim(req):
-    d = await req.json()
-    u = verify_init(d.get("initData", ""))
-    if not u:
-        return web.json_response({"ok": False})
-    win = round(float(d.get("win", 0)), 2)
-    if win > 0:
-        async with pool.acquire() as c:
-            await c.execute("UPDATE users SET avail=avail+$1 WHERE uid=$2", win, u["id"])
-        await log_drop(u.get("first_name", "Player"), f"Ракета {win}⭐", "🚀")
-    return web.json_response({"ok": True})
-
-async def api_upgrade(req):
-    d = await req.json()
-    u = verify_init(d.get("initData", ""))
-    if not u:
-        return web.json_response({"ok": False})
-    uid = u["id"]
-    inv_id = d.get("inv_id")
-    bet = float(d.get("bet", 0))
-    t_gift = d.get("target_gift")
-    t_mult = float(d.get("target_mult", 2))
-    async with pool.acquire() as c:
-        if inv_id:
-            row = await c.fetchrow("DELETE FROM inv WHERE id=$1 AND uid=$2 AND status='hold' RETURNING gkey", int(inv_id), uid)
-            if not row:
-                return web.json_response({"ok": False, "err": "Предмет не найден"})
-            bet = GIFTS[row["gkey"]]["val"]
-        else:
-            if bet < 1 or await c.fetchval("SELECT avail FROM users WHERE uid=$1", uid) < bet:
-                return web.json_response({"ok": False, "err": "Недостаточно звёзд"})
-            await c.execute("UPDATE users SET avail=avail-$1 WHERE uid=$2", bet, uid)
-        target_val = GIFTS[t_gift]["val"] if t_gift else round(bet * t_mult, 2)
-        if target_val <= bet:
-            return web.json_response({"ok": False, "err": "Цель должна быть дороже ставки"})
-        chance = min(82.0, max(1.0, round((bet / target_val) * 88.0, 2)))
-        roll = round(random.uniform(0, 100), 2)
-        won = roll <= chance
-        if won:
-            if t_gift:
-                await c.execute("INSERT INTO inv(uid,gkey) VALUES($1,$2)", uid, t_gift)
-                g = GIFTS[t_gift]
-                await log_drop(u.get("first_name", "Player"), g["name"], g["emoji"])
-            else:
-                await c.execute("UPDATE users SET avail=avail+$1 WHERE uid=$2", target_val, uid)
-                await log_drop(u.get("first_name", "Player"), f"Апгрейд {target_val}⭐", "⚡")
-    return web.json_response({"ok": True, "won": won, "chance": chance, "roll": roll})
-
-async def api_pvp_join(req):
-    d = await req.json()
-    u = verify_init(d.get("initData", ""))
-    if not u:
-        return web.json_response({"ok": False})
-    bet = float(d.get("bet", 2))
-    if bet < 1:
-        return web.json_response({"ok": False, "err": "Мин. ставка 1 ⭐"})
-    async with pool.acquire() as c:
-        if await c.fetchval("SELECT avail FROM users WHERE uid=$1", u["id"]) < bet:
-            return web.json_response({"ok": False, "err": "Мало звёзд"})
-        await c.execute("UPDATE users SET avail=avail-$1 WHERE uid=$2", bet, u["id"])
-    pvp_pot["players"].append({"uid": u["id"], "name": u.get("first_name", "Player")[:10], "bet": bet})
-    if len({p["uid"] for p in pvp_pot["players"]}) >= 2 and pvp_pot["end_at"] == 0:
-        pvp_pot["end_at"] = time.time() + 20
-    return web.json_response({"ok": True})
-
-async def api_inv_action(req):
-    d = await req.json()
-    u = verify_init(d.get("initData", ""))
-    if not u:
-        return web.json_response({"ok": False})
-    uid, inv_id, act = u["id"], int(d.get("inv_id", 0)), d.get("act")
-    async with pool.acquire() as c:
-        row = await c.fetchrow("SELECT gkey FROM inv WHERE id=$1 AND uid=$2 AND status='hold'", inv_id, uid)
-        if not row:
-            return web.json_response({"ok": False, "err": "Предмет не найден"})
-        g = GIFTS[row["gkey"]]
-        if act == "sell":
-            await c.execute("DELETE FROM inv WHERE id=$1", inv_id)
-            await c.execute("UPDATE users SET avail=avail+$1 WHERE uid=$2", g["val"], uid)
-            return web.json_response({"ok": True, "msg": f"Продано за +{g['val']} ⭐"})
-        if act == "withdraw":
-            if g["nft"]:
-                link = await bot.create_invoice_link(title=f"Комиссия вывода {g['name']}", description="Оплата комиссии 25 Stars за вывод NFT", payload=f"nftfee_{inv_id}", currency="XTR", prices=[LabeledPrice(label="Комиссия NFT", amount=25)])
-                return web.json_response({"ok": True, "invoice": link})
-            await c.execute("UPDATE inv SET status='withdraw' WHERE id=$1", inv_id)
-            try:
-                await bot.send_message(ADMIN_ID, f"🎁 <b>ЗАЯВКА НА ВЫВОД</b>\nИгрок: @{u.get('username') or uid} (<code>{uid}</code>)\nПриз: {g['emoji']} {g['name']}")
-            except Exception:
-                pass
-            return web.json_response({"ok": True, "withdraw_done": True})
-    return web.json_response({"ok": False})
-
-async def api_exchange(req):
-    d = await req.json()
-    u = verify_init(d.get("initData", ""))
-    if not u:
-        return web.json_response({"ok": False})
-    uid, direction, amt = u["id"], d.get("dir", "s2r"), float(d.get("amt", 0))
-    if amt < 1:
-        return web.json_response({"ok": False, "err": "Минимум 1"})
-    async with pool.acquire() as c:
-        row = await c.fetchrow("SELECT avail,rub FROM users WHERE uid=$1", uid)
-        if direction == "s2r":
-            if row["avail"] < amt:
-                return web.json_response({"ok": False, "err": "Недостаточно звёзд"})
-            got = round(amt * RUB_RATE, 2)
-            await c.execute("UPDATE users SET avail=avail-$1, rub=rub+$2 WHERE uid=$3", amt, got, uid)
-        else:
-            if row["rub"] < amt:
-                return web.json_response({"ok": False, "err": "Недостаточно рублей"})
-            got = round(amt / RUB_RATE, 2)
-            await c.execute("UPDATE users SET rub=rub-$1, avail=avail+$2 WHERE uid=$3", amt, got, uid)
-    return web.json_response({"ok": True})
-
-async def api_advent(req):
-    d = await req.json()
-    u = verify_init(d.get("initData", ""))
-    if not u:
-        return web.json_response({"ok": False})
-    uid = u["id"]
-    now = int(time.time())
-    async with pool.acquire() as c:
-        row = await c.fetchrow("SELECT adv_day, adv_last FROM users WHERE uid=$1", uid)
-        if now - row["adv_last"] < 86400 or row["adv_day"] >= len(ADVENT):
-            return web.json_response({"ok": False, "err": "Сегодня награда уже получена"})
-        item = ADVENT[row["adv_day"]]
-        await c.execute("UPDATE users SET adv_day=adv_day+1, adv_last=$1 WHERE uid=$2", now, uid)
-        if item["t"] == "stars":
-            await c.execute("UPDATE users SET avail=avail+$1 WHERE uid=$2", item["v"], uid)
-        elif item["t"] == "rub":
-            await c.execute("UPDATE users SET rub=rub+$1 WHERE uid=$2", item["v"], uid)
-        elif item["t"] == "gift":
-            await c.execute("INSERT INTO inv(uid,gkey) VALUES($1,$2)", uid, item["g"])
-    return web.json_response({"ok": True, "item": item})
-
-async def api_promo(req):
-    d = await req.json()
-    u = verify_init(d.get("initData", ""))
-    if not u:
-        return web.json_response({"ok": False})
-    uid, code = u["id"], d.get("code", "").strip().upper()
-    async with pool.acquire() as c:
-        p = await c.fetchrow("SELECT * FROM promos WHERE code=$1 AND left_uses>0", code)
-        if not p:
-            return web.json_response({"ok": False, "err": "Промокод не найден или закончился"})
-        if await c.fetchval("SELECT 1 FROM promo_uses WHERE uid=$1 AND code=$2", uid, code):
-            return web.json_response({"ok": False, "err": "Ты уже активировал этот код"})
-        await c.execute("INSERT INTO promo_uses(uid,code) VALUES($1,$2)", uid, code)
-        await c.execute("UPDATE promos SET left_uses=left_uses-1 WHERE code=$1", code)
-        await c.execute("UPDATE users SET avail=avail+$1 WHERE uid=$2", p["reward"], uid)
-    return web.json_response({"ok": True, "reward": p["reward"]})
-
-async def api_task(req):
-    d = await req.json()
-    u = verify_init(d.get("initData", ""))
-    if not u:
-        return web.json_response({"ok": False})
-    uid, tid = u["id"], int(d.get("tid", 0))
-    async with pool.acquire() as c:
-        t = await c.fetchrow("SELECT * FROM tasks WHERE id=$1", tid)
-        if not t or await c.fetchval("SELECT 1 FROM user_tasks WHERE uid=$1 AND tid=$2", uid, tid):
-            return web.json_response({"ok": False, "err": "Уже выполнено"})
-        if t["chat"] and not await is_sub(uid, t["chat"]):
-            return web.json_response({"ok": False, "err": "Сначала подпишись на канал!"})
-        await c.execute("INSERT INTO user_tasks(uid,tid) VALUES($1,$2)", uid, tid)
-        await c.execute("UPDATE users SET avail=avail+$1 WHERE uid=$2", t["reward"], uid)
-    return web.json_response({"ok": True, "reward": t["reward"]})
-
-async def api_invoice(req):
-    d = await req.json()
-    u = verify_init(d.get("initData", ""))
-    if not u:
-        return web.json_response({"ok": False})
-    amt = max(1, min(10000, int(d.get("amt", 10))))
-    bonus = min(10, amt // 10) if amt >= 10 else 0
-    link = await bot.create_invoice_link(title=f"Пополнение {amt} ⭐", description=f"Зачисление {amt + bonus} ⭐ на баланс StarUp", payload=f"topup_{amt}", currency="XTR", prices=[LabeledPrice(label="Telegram Stars", amount=amt)])
-    return web.json_response({"ok": True, "link": link})
-
-async def serve_app(req):
+async def index_page(request):
     return web.FileResponse("webapp/index.html")
 
-async def on_start(app):
+async def webhook_handler(request):
+    update_data = await request.json()
+    await dp.feed_webhook_update(bot, update_data)
+    return web.Response(text="ok")
+
+async def on_startup(app):
     await init_db()
-    if BASE_URL:
-        await bot.set_webhook(f"{BASE_URL}/webhook", secret_token=WEBHOOK_SECRET)
-    asyncio.create_task(settle_pvp())
+    if RENDER_EXTERNAL_URL:
+        await bot.set_webhook(f"{RENDER_EXTERNAL_URL}/webhook", secret_token=WEBHOOK_SECRET, drop_pending_updates=True)
+    asyncio.create_task(pvp_loop())
     asyncio.create_task(ton_watcher())
 
 def main():
     app = web.Application()
-    app.on_startup.append(on_start)
-    app.router.add_get("/app", serve_app)
-    app.router.add_post("/webhook", lambda r: dp.feed_webhook_update(bot, await r.json()) or web.Response(text="ok"))
-    for path, fn in [
-        ("/api/state", api_state), ("/api/open_case", api_open_case), ("/api/cow", api_cow),
-        ("/api/cow_claim", api_cow_claim), ("/api/rocket_start", api_rocket_start), ("/api/rocket_claim", api_rocket_claim),
-        ("/api/upgrade", api_upgrade), ("/api/pvp_join", api_pvp_join), ("/api/inv_action", api_inv_action),
-        ("/api/exchange", api_exchange), ("/api/advent", api_advent), ("/api/promo", api_promo),
-        ("/api/task", api_task), ("/api/invoice", api_invoice)
-    ]:
-        app.router.add_post(path, fn)
+    app.router.add_get("/app", index_page)
+    app.router.add_get("/", index_page)
+    app.router.add_post("/webhook", webhook_handler)
+    app.router.add_post("/api/state", api_state)
+    app.router.add_post("/api/open_case", api_open_case)
+    app.router.add_post("/api/cow", api_cow)
+    app.router.add_post("/api/rocket", api_rocket)
+    app.router.add_post("/api/upgrade", api_upgrade)
+    app.router.add_post("/api/pvp_bet", api_pvp_bet)
+    app.router.add_post("/api/advent_claim", api_advent_claim)
+    app.router.add_post("/api/promo", api_promo)
+    app.router.add_post("/api/task_check", api_task_check)
+    app.router.add_post("/api/exchange", api_exchange)
+    app.router.add_post("/api/inv_action", api_inv_action)
+    app.router.add_post("/api/invoice", api_invoice)
+    app.on_startup.append(on_startup)
     web.run_app(app, host="0.0.0.0", port=int(os.getenv("PORT", 8080)))
 
 if __name__ == "__main__":
