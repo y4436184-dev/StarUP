@@ -31,13 +31,13 @@ SECRET = os.environ["WEBHOOK_SECRET"]
 
 SUPPORT_USER = "cohoctb"
 REQUIRED_CHANNEL = "@COHOCTbKANAL"
-START_STICKER = os.getenv("START_STICKER", "CAACAgIAAxkBAAEL9xJmX9z5q8v9_0gAAb1Y2x3Z4w5v6u7t8s9r0q1p2o3n4m5l6k7j8i9h0g")
+START_STICKER = os.getenv("START_STICKER", "")
 
 TON_WALLET = "UQB4xF12yyVYKw9RWE8fNdle24Mdb9Ex7GjS3gVP_VPgM3KC"
 TON_TO_STARS = 50
+STAR_TO_RUB = 1.5
 REWARD = 1
 REF_BONUS = 1
-REF_TASKS = 2
 ARENA_WAIT = 25
 NFT_WITHDRAW_FEE_XTR = 25
 COW_MULTS = [1.22, 1.55, 2.0, 2.65, 3.6, 5.0, 7.2]
@@ -66,7 +66,7 @@ GIFTS_CATALOG = {
 
 CASE_CONFIG = {
     "free": {
-        "title": "Бесплатный (24ч)", "cost": 0, "badge": "FREE", "theme": "green",
+        "title": "Бесплатный (24ч)", "cost": 0, "currency": "stars", "badge": "FREE", "theme": "green",
         "rewards": [
             {"label": "1 ⭐", "type": "stars", "value": 1, "weight": 60.0},
             {"label": "2 ⭐", "type": "stars", "value": 2, "weight": 25.0},
@@ -76,16 +76,38 @@ CASE_CONFIG = {
         ],
     },
     "farm": {
-        "title": "Фарм Кейс", "cost": 1, "badge": "1 ⭐", "theme": "red",
+        "title": "Фарм Кейс", "cost": 1, "currency": "stars", "badge": "1 ⭐", "theme": "red",
         "rewards": [
-            {"label": "0 ⭐", "type": "stars", "value": 0, "weight": 35.0},
-            {"label": "1 ⭐", "type": "stars", "value": 1, "weight": 42.0},
-            {"label": "2 ⭐", "type": "stars", "value": 2, "weight": 18.0},
-            {"label": "3 ⭐", "type": "stars", "value": 3, "weight": 5.0},
+            {"label": "0 ⭐", "type": "stars", "value": 0, "weight": 34.0},
+            {"label": "1 ⭐", "type": "stars", "value": 1, "weight": 38.0},
+            {"label": "2 ⭐", "type": "stars", "value": 2, "weight": 20.0},
+            {"label": "3 ⭐", "type": "stars", "value": 3, "weight": 6.5},
+            {"label": "5 ⭐", "type": "stars", "value": 5, "weight": 1.5},
+        ],
+    },
+    "rubcase": {
+        "title": "Рублёвый Кейс", "cost": 15, "currency": "rub", "badge": "15 ₽", "theme": "emerald",
+        "rewards": [
+            {"label": "5 ₽", "type": "rub", "value": 5, "weight": 42.0},
+            {"label": "15 ₽", "type": "rub", "value": 15, "weight": 30.0},
+            {"label": "30 ₽", "type": "rub", "value": 30, "weight": 16.0},
+            {"label": "🧸 Мишка", "type": "gift", "giftKey": "bear", "value": "Мишка", "weight": 9.0},
+            {"label": "75 ₽", "type": "rub", "value": 75, "weight": 3.0},
+        ],
+    },
+    "toncase": {
+        "title": "TON Case", "cost": 10, "currency": "stars", "badge": "TON • 10 ⭐", "theme": "cyan",
+        "rewards": [
+            {"label": "4 ⭐", "type": "stars", "value": 4, "weight": 44.0},
+            {"label": "10 ⭐", "type": "stars", "value": 10, "weight": 30.0},
+            {"label": "🧸 Мишка", "type": "gift", "giftKey": "bear", "value": "Мишка", "weight": 16.0},
+            {"label": "🌹 Роза", "type": "gift", "giftKey": "rose", "value": "Роза", "weight": 7.5},
+            {"label": "🚀 Ракета", "type": "gift", "giftKey": "rocket", "value": "Ракета", "weight": 2.0},
+            {"label": "💎 Бриллиант", "type": "gift", "giftKey": "diamond", "value": "Бриллиант", "weight": 0.5},
         ],
     },
     "giftbox": {
-        "title": "Gift Box", "cost": 15, "badge": "15 ⭐", "theme": "pink",
+        "title": "Gift Box", "cost": 15, "currency": "stars", "badge": "15 ⭐", "theme": "pink",
         "rewards": [
             {"label": "5 ⭐", "type": "stars", "value": 5, "weight": 38.0},
             {"label": "🧸 Мишка", "type": "gift", "giftKey": "bear", "value": "Мишка", "weight": 25.0},
@@ -95,7 +117,7 @@ CASE_CONFIG = {
         ],
     },
     "luxury": {
-        "title": "Luxury NFT", "cost": 50, "badge": "NFT • 50 ⭐", "theme": "purple",
+        "title": "Luxury NFT", "cost": 50, "currency": "stars", "badge": "NFT • 50 ⭐", "theme": "purple",
         "rewards": [
             {"label": "15 ⭐", "type": "stars", "value": 15, "weight": 50.0},
             {"label": "25 ⭐", "type": "stars", "value": 25, "weight": 35.0},
@@ -105,7 +127,7 @@ CASE_CONFIG = {
         ],
     },
     "durov": {
-        "title": "Durov's Case", "cost": 150, "badge": "150 ⭐", "theme": "blue",
+        "title": "Durov's Case", "cost": 150, "currency": "stars", "badge": "150 ⭐", "theme": "blue",
         "rewards": [
             {"label": "50 ⭐", "type": "stars", "value": 50, "weight": 48.0},
             {"label": "🏆 Кубок", "type": "gift", "giftKey": "trophy", "value": "Кубок", "weight": 25.0},
@@ -115,7 +137,7 @@ CASE_CONFIG = {
         ],
     },
     "pepe": {
-        "title": "Pepe Royal", "cost": 500, "badge": "VIP • 500 ⭐", "theme": "gold",
+        "title": "Pepe Royal", "cost": 500, "currency": "stars", "badge": "VIP • 500 ⭐", "theme": "gold",
         "rewards": [
             {"label": "150 ⭐", "type": "stars", "value": 150, "weight": 50.0},
             {"label": "⌚ Watch NFT", "type": "gift", "giftKey": "nft_watch", "value": "Swiss Watch NFT", "weight": 26.0},
@@ -129,12 +151,14 @@ CASE_CONFIG = {
 SCHEMA = """
 create table if not exists users(
   id bigint primary key, username text, first_name text,
-  avail int not null default 0, ref_by bigint, ref_paid bool not null default false,
+  avail int not null default 0, rub numeric(12,2) not null default 0,
+  ref_by bigint, ref_paid bool not null default false,
   banned bool not null default false, last_free_case bigint not null default 0,
   sub_main bool not null default false, arena int not null default 0,
   created timestamptz not null default now()
 );
 alter table users add column if not exists first_name text;
+alter table users add column if not exists rub numeric(12,2) not null default 0;
 alter table users add column if not exists last_free_case bigint not null default 0;
 alter table users add column if not exists sub_main bool not null default false;
 alter table users add column if not exists arena int not null default 0;
@@ -183,7 +207,6 @@ create table if not exists drops(
 """
 
 router = Router()
-router.message.filter(F.chat.type == "private")
 db: asyncpg.Pool
 bot_instance: Bot
 background = set()
@@ -224,6 +247,7 @@ async def log(con, user_id: int, amount: int, reason: str):
 
 async def add_live_drop(con, user_name: str, prize: str, source: str):
     await con.execute("insert into drops(user_name, prize, source) values($1, $2, $3)", (user_name or "Игрок")[:16], prize, source)
+    await con.execute("delete from drops where id not in (select id from drops order by id desc limit 10)")
 
 
 def verify_init_data(init_data: str) -> dict | None:
@@ -268,12 +292,13 @@ async def start(m: Message, command: CommandObject):
         )
         if start_bonus > 0:
             await log(con, m.from_user.id, start_bonus, "Реферальный бонус")
-    try:
-        await m.answer_sticker(START_STICKER)
-    except Exception:
-        pass
+    if START_STICKER:
+        try:
+            await m.answer_sticker(START_STICKER)
+        except Exception:
+            pass
     await m.answer(
-        f"⭐ **StarUp** — кейсы с реальными Telegram NFT, Коровка, Апгрейд и PvP-Арена!\nВывод призов: @{SUPPORT_USER}",
+        f"⭐ **StarUp** — кейсы в ⭐ и ₽, реальные Telegram NFT, Коровка, Апгрейд и PvP-Арена!\nВывод призов: @{SUPPORT_USER}",
         reply_markup=main_menu(), parse_mode="Markdown"
     )
 
@@ -299,6 +324,20 @@ async def admin_create_promo(m: Message):
     await m.answer(f"🎟 Промокод `{code}` (+{reward} ⭐, {uses} акт.) создан!", parse_mode="Markdown")
 
 
+@router.message(Command("give"))
+async def admin_give_stars(m: Message):
+    if m.from_user.id != ADMIN_ID:
+        return
+    parts = (m.text or "").split()
+    if len(parts) != 3 or not parts[1].isdigit() or not parts[2].lstrip("-").isdigit():
+        return await m.answer("Формат: `/give USER_ID СУММА`", parse_mode="Markdown")
+    target_id, amount = int(parts[1]), int(parts[2])
+    async with db.acquire() as con:
+        await con.execute("update users set avail = avail + $1 where id = $2", amount, target_id)
+        await log(con, target_id, amount, f"Админ начисление ({amount} ⭐)")
+    await m.answer(f"✅ Пользователю `{target_id}` начислено **{amount} ⭐**", parse_mode="Markdown")
+
+
 @router.message(Command("addtask"))
 async def admin_add_task(m: Message):
     if m.from_user.id != ADMIN_ID:
@@ -310,6 +349,12 @@ async def admin_add_task(m: Message):
     title = parts[3] if len(parts) > 3 else f"Подписка на {chat}"
     await db.execute("insert into tasks(owner_id, chat, title, total, left_count) values($1, $2, $3, $4, $4)", ADMIN_ID, chat, title, total)
     await m.answer(f"✅ Задание добавлено: {title}")
+
+
+@router.message(F.sticker)
+async def get_sticker_id(m: Message):
+    if m.from_user.id == ADMIN_ID:
+        await m.answer(f"ID стикера:\n`{m.sticker.file_id}`", parse_mode="Markdown")
 
 
 @router.pre_checkout_query()
@@ -433,7 +478,7 @@ async def api_state(request: web.Request):
         )
         u = await con.fetchrow("select * from users where id=$1", uid)
         rows = await con.fetch("select t.id, t.chat, t.title from tasks t where t.active=true and t.left_count>0 and not exists(select 1 from completions c where c.task_id=t.id and c.user_id=$1)", uid)
-        drop_rows = await con.fetch("select user_name, prize, source from drops order by id desc limit 15")
+        drop_rows = await con.fetch("select id, user_name, prize, source from drops where created > now() - interval '24 hours' order by id desc limit 10")
         inv_rows = await con.fetch("select id, gift_key, title, price from inventory where user_id=$1 and status='active' order by id desc", uid)
         hist_rows = await con.fetch("select amount, reason from history where user_id=$1 order by id desc limit 10", uid)
         refs_count = await con.fetchval("select count(*) from users where ref_by=$1", uid)
@@ -453,18 +498,44 @@ async def api_state(request: web.Request):
 
     cow = cow_games.get(uid)
     cow_pub = {"active": True, "bet": cow["bet"], "step": cow["step"], "curWin": int(round(cow["bet"] * COW_MULTS[cow["step"] - 1])) if cow["step"] > 0 else cow["bet"]} if cow else None
-    cases_pub = [{"id": cid, "title": c["title"], "cost": c["cost"], "badge": c["badge"], "theme": c["theme"], "rewards": [r["label"] for r in c["rewards"]]} for cid, c in CASE_CONFIG.items()]
+    cases_pub = [{"id": cid, "title": c["title"], "cost": c["cost"], "currency": c["currency"], "badge": c["badge"], "theme": c["theme"], "rewards": [r["label"] for r in c["rewards"]]} for cid, c in CASE_CONFIG.items()]
 
     return web.json_response({
         "ok": True,
-        "user": {"id": uid, "name": fname, "username": uname or "", "avail": u["avail"], "freeLeft": max(0, (u["last_free_case"] + 86400) - now_ts), "subMain": u["sub_main"], "refsCount": refs_count},
+        "user": {"id": uid, "name": fname, "username": uname or "", "avail": u["avail"], "rub": float(u["rub"]), "freeLeft": max(0, (u["last_free_case"] + 86400) - now_ts), "subMain": u["sub_main"], "refsCount": refs_count},
         "cases": cases_pub, "giftsCatalog": GIFTS_CATALOG, "inventory": inv_list,
         "history": [{"amount": h["amount"], "reason": h["reason"]} for h in hist_rows],
         "tasks": tasks_list, "cow": cow_pub, "cowMults": COW_MULTS,
         "pvp": {"roundId": pvp_pot["round_id"], "total": total_pot, "timeLeft": max(0, pvp_pot["end_ts"] - now_ts) if pvp_pot["end_ts"] else 0, "players": pvp_players, "lastResult": pvp_pot["last_result"]},
-        "liveDrops": [{"user": d["user_name"], "prize": d["prize"], "source": d["source"]} for d in drop_rows],
-        "tonWallet": TON_WALLET, "tonRate": TON_TO_STARS, "support": SUPPORT_USER
+        "liveDrops": [{"id": d["id"], "user": d["user_name"], "prize": d["prize"], "source": d["source"]} for d in drop_rows],
+        "tonWallet": TON_WALLET, "tonRate": TON_TO_STARS, "starToRub": STAR_TO_RUB, "support": SUPPORT_USER
     })
+
+
+async def api_exchange(request: web.Request):
+    body = await request.json()
+    tg_user = verify_init_data(body.get("initData", ""))
+    if not tg_user:
+        return web.json_response({"ok": False, "error": "Auth error"}, status=401)
+    uid = int(tg_user["id"])
+    direction = body.get("direction", "stars_to_rub")
+    amount = int(body.get("amount", 0))
+    if amount < 1 or amount > 100000:
+        return web.json_response({"ok": False, "error": "Укажи сумму от 1"})
+    async with db.acquire() as con:
+        async with con.transaction():
+            if direction == "stars_to_rub":
+                rub_add = round(amount * STAR_TO_RUB, 2)
+                if await con.execute("update users set avail = avail - $1, rub = rub + $2 where id=$3 and avail >= $1", amount, rub_add, uid) == "UPDATE 0":
+                    return web.json_response({"ok": False, "error": "Недостаточно звёзд"})
+                await log(con, uid, -amount, f"Обмен {amount} ⭐ -> {rub_add} ₽")
+            else:
+                rub_need = round(amount * STAR_TO_RUB, 2)
+                if await con.execute("update users set rub = rub - $1, avail = avail + $2 where id=$3 and rub >= $1", rub_need, amount, uid) == "UPDATE 0":
+                    return web.json_response({"ok": False, "error": f"Нужно {rub_need} ₽"})
+                await log(con, uid, amount, f"Обмен {rub_need} ₽ -> {amount} ⭐")
+            row = await con.fetchrow("select avail, rub from users where id=$1", uid)
+    return web.json_response({"ok": True, "avail": row["avail"], "rub": float(row["rub"])})
 
 
 async def api_cow(request: web.Request):
@@ -557,6 +628,7 @@ async def api_open_case(request: web.Request):
     if not cfg:
         return web.json_response({"ok": False, "error": "Кейс не найден"})
     now_ts = int(time.time())
+    cur = cfg.get("currency", "stars")
     async with db.acquire() as con:
         async with con.transaction():
             u = await con.fetchrow("select * from users where id=$1 for update", uid)
@@ -566,6 +638,11 @@ async def api_open_case(request: web.Request):
                 if u["last_free_case"] + 86400 > now_ts:
                     return web.json_response({"ok": False, "error": "Кейс перезаряжается"})
                 await con.execute("update users set last_free_case=$1 where id=$2", now_ts, uid)
+            elif cur == "rub":
+                if float(u["rub"]) < cfg["cost"]:
+                    return web.json_response({"ok": False, "error": f"Недостаточно ₽ (нужно {cfg['cost']} ₽)"})
+                await con.execute("update users set rub = rub - $1 where id=$2", cfg["cost"], uid)
+                await log(con, uid, 0, f"Кейс: {cfg['title']} (-{cfg['cost']} ₽)")
             else:
                 if u["avail"] < cfg["cost"]:
                     return web.json_response({"ok": False, "error": "Недостаточно звёзд"})
@@ -577,14 +654,18 @@ async def api_open_case(request: web.Request):
                 await con.execute("update users set avail = avail + $1 where id=$2", win["value"], uid)
                 await log(con, uid, win["value"], f"Дроп ({cfg['title']}): {win['label']}")
                 await add_live_drop(con, fname, win["label"], cfg["title"])
+            elif win["type"] == "rub" and win["value"] > 0:
+                await con.execute("update users set rub = rub + $1 where id=$2", win["value"], uid)
+                await log(con, uid, 0, f"Дроп ({cfg['title']}): +{win['value']} ₽")
+                await add_live_drop(con, fname, win["label"], cfg["title"])
             elif win["type"] == "gift":
                 gkey = win.get("giftKey", "bear")
                 ginfo = GIFTS_CATALOG.get(gkey, {"title": win["value"], "price": 15})
                 await con.execute("insert into inventory(user_id, gift_key, title, price) values($1, $2, $3, $4)", uid, gkey, ginfo["title"], ginfo["price"])
                 await log(con, uid, 0, f"Выбит подарок: {ginfo['title']}")
                 await add_live_drop(con, fname, win["label"], cfg["title"])
-            new_avail = await con.fetchval("select avail from users where id=$1", uid)
-    return web.json_response({"ok": True, "reward": win, "avail": new_avail, "allRewards": [r["label"] for r in rewards]})
+            row = await con.fetchrow("select avail, rub from users where id=$1", uid)
+    return web.json_response({"ok": True, "reward": win, "avail": row["avail"], "rub": float(row["rub"]), "allRewards": [r["label"] for r in rewards]})
 
 
 async def api_inventory_action(request: web.Request):
@@ -798,7 +879,6 @@ async def on_startup(bot: Bot):
 
 
 async def on_shutdown(bot: Bot):
-    await bot.delete_webhook()
     if db:
         await db.close()
 
@@ -816,6 +896,7 @@ def main():
     app = web.Application()
     app.router.add_get("/app", serve_app)
     app.router.add_post("/api/state", api_state)
+    app.router.add_post("/api/exchange", api_exchange)
     app.router.add_post("/api/cow", api_cow)
     app.router.add_post("/api/promo", api_promo)
     app.router.add_post("/api/open_case", api_open_case)
