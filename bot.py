@@ -234,8 +234,8 @@ def verify_init_data(init_data: str) -> dict | None:
         hash_val = parsed.pop("hash", None)
         if not hash_val:
             return None
-        data_check_string = "
-".join(f"{k}={v}" for k, v in sorted(parsed.items()))
+        nl = chr(10)
+        data_check_string = nl.join(f"{k}={v}" for k, v in sorted(parsed.items()))
         secret_key = hmac.new(b"WebAppData", TOKEN.encode(), hashlib.sha256).digest()
         calc_hash = hmac.new(secret_key, data_check_string.encode(), hashlib.sha256).hexdigest()
         return json.loads(parsed.get("user", "{}")) if hmac.compare_digest(calc_hash, hash_val) else None
@@ -273,16 +273,14 @@ async def start(m: Message, command: CommandObject):
     except Exception:
         pass
     await m.answer(
-        f"⭐ **StarUp** — кейсы с реальными Telegram NFT, Коровка, Апгрейд и PvP-Арена!
-Вывод призов: @{SUPPORT_USER}",
+        f"⭐ **StarUp** — кейсы с реальными Telegram NFT, Коровка, Апгрейд и PvP-Арена!\nВывод призов: @{SUPPORT_USER}",
         reply_markup=main_menu(), parse_mode="Markdown"
     )
 
 
 @router.message(Command("id"))
 async def check_my_id(m: Message):
-    await m.answer(f"Твой ID: `{m.from_user.id}`
-ADMIN_ID: `{ADMIN_ID}`", parse_mode="Markdown")
+    await m.answer(f"Твой ID: `{m.from_user.id}`\nADMIN_ID: `{ADMIN_ID}`", parse_mode="Markdown")
 
 
 @router.message(Command("promo"))
