@@ -44,8 +44,8 @@ REWARD = 1
 REF_BONUS = 1
 REF_TASKS = 2
 ARENA_WAIT = 25
-NFT_WITHDRAW_FEE_XTR = 25  # 25 реальных Telegram Stars за вывод NFT
-COW_MULTS = [1.25, 1.6, 2.1, 2.8, 3.8, 5.2]
+NFT_WITHDRAW_FEE_XTR = 25
+COW_MULTS = [1.25, 1.6, 2.1, 2.8, 3.8, 5.2, 7.0]
 
 CASE_CONFIG = {
     "free": {
@@ -305,12 +305,17 @@ async def start(m: Message, command: CommandObject):
 
     welcome = (
         f"⭐ **Добро пожаловать в StarUp!**\n\n"
-        f"Открывай кейсы, проходи **Коровку**, качай подарки в **Апгрейде** и побеждай на **PvP-Арене**!\n\n"
+        f"Открывай кейсы, переходи дорогу в **Коровке (Crossy Road)**, качай подарки в **Апгрейде** и побеждай на **PvP-Арене**!\n\n"
         f"🎁 Вывод всех призов — через @{SUPPORT_USER}"
     )
     if start_bonus > 0:
         welcome += f"\n\n🎉 Бонус за приглашение: **+{start_bonus} ⭐**!"
     await m.answer(welcome, reply_markup=main_menu(), parse_mode="Markdown")
+
+
+@router.message(Command("id"))
+async def check_my_id(m: Message):
+    await m.answer(f"Твой ID: `{m.from_user.id}`\nADMIN_ID в настройках: `{ADMIN_ID}`", parse_mode="Markdown")
 
 
 @router.message(Command("sticker"))
@@ -322,23 +327,23 @@ async def get_sticker_id(m: Message):
 @router.message(Command("promo"))
 async def admin_create_promo(m: Message):
     if m.from_user.id != ADMIN_ID:
-        return
+        return await m.answer(f"⛔ Нет прав. Твой ID: `{m.from_user.id}`, а в ADMIN_ID указан `{ADMIN_ID}`", parse_mode="Markdown")
     parts = (m.text or "").split()
     if len(parts) != 4 or not parts[2].isdigit() or not parts[3].isdigit():
-        return await m.answer("Формат: `/promo КОД НАГРАДА АКТИВАЦИИ`", parse_mode="Markdown")
+        return await m.answer("Формат: `/promo КОД НАГРАДА АКТИВАЦИИ`\nПример: `/promo RUBUP 2 50`", parse_mode="Markdown")
     code, reward, uses = parts[1].upper().strip(), int(parts[2]), int(parts[3])
     await db.execute(
         "insert into promos(code, reward, uses_left) values($1, $2, $3) "
         "on conflict(code) do update set reward=excluded.reward, uses_left=excluded.uses_left",
         code, reward, uses
     )
-    await m.answer(f"🎟 Промокод `{code}` (+{reward} ⭐, {uses} акт.) создан!", parse_mode="Markdown")
+    await m.answer(f"🎟 Промокод `{code}` (+{reward} ⭐, {uses} акт.) успешно создан!", parse_mode="Markdown")
 
 
 @router.message(Command("addtask"))
 async def admin_add_task(m: Message):
     if m.from_user.id != ADMIN_ID:
-        return
+        return await m.answer("⛔ Команда только для админа.")
     parts = (m.text or "").split(maxsplit=3)
     if len(parts) < 3 or not parts[2].isdigit():
         return await m.answer("Формат: `/addtask @channel 100 Название`", parse_mode="Markdown")
@@ -636,11 +641,11 @@ async def api_cow(request: web.Request):
 
     uid = int(tg_user["id"])
     fname = tg_user.get("first_name", "Игрок")
-    action = body.get("action")  # start, step, cashout
+    action = body.get("action")
 
     if action == "start":
         if uid in cow_games:
-            return web.json_response({"ok": False, "error": "У вас уже идёт игра!"})
+            return web.json_response({"ok": False, "error": "У вас уже идёт забег!"})
         bet = int(body.get("bet", 1))
         if bet < 1 or bet > 2000:
             return web.json_response({"ok": False, "error": "Ставка от 1 до 2000 ⭐"})
@@ -651,27 +656,26 @@ async def api_cow(request: web.Request):
                     return web.json_response({"ok": False, "error": "Недостаточно звёзд"})
                 await log(con, uid, -bet, f"Коровка старт (-{bet} ⭐)")
                 new_avail = await con.fetchval("select avail from users where id=$1", uid)
-        # Для каждого из 6 рядов выбираем индекс мины (0..3)
-        mines = [random.randint(0, 3) for _ in range(len(COW_MULTS))]
-        cow_games[uid] = {"bet": bet, "step": 0, "mines": mines}
+        # Шанс попасть под машину ~28% на каждой полосе (математическое преимущество казино)
+        cow_games[uid] = {"bet": bet, "step": 0}
         return web.json_response({"ok": True, "avail": new_avail, "step": 0, "bet": bet})
 
     game = cow_games.get(uid)
     if not game:
-        return web.json_response({"ok": False, "error": "Игра не найдена"})
+        return web.json_response({"ok": False, "error": "Сначала нажми Старт!"})
 
     if action == "step":
-        col = int(body.get("col", 0))
-        if col not in (0, 1, 2, 3):
-            return web.json_response({"ok": False, "error": "Неверная клетка"})
         step = game["step"]
-        mine_col = game["mines"][step]
-        if col == mine_col:
+        # Вероятность сбития машиной на шаге (растёт чуть с каждым рядом: от 26% до 34%)
+        crash_prob = 0.26 + (step * 0.013)
+        crashed = random.random() < crash_prob
+
+        if crashed:
             cow_games.pop(uid, None)
             async with db.acquire() as con:
                 new_avail = await con.fetchval("select avail from users where id=$1", uid)
             return web.json_response({
-                "ok": True, "boom": True, "mineCol": mine_col, "step": step, "avail": new_avail
+                "ok": True, "crashed": True, "step": step, "avail": new_avail
             })
 
         next_step = step + 1
@@ -685,7 +689,7 @@ async def api_cow(request: web.Request):
                     await add_live_drop(con, fname, f"{cur_win} ⭐", "Коровка")
                     new_avail = await con.fetchval("select avail from users where id=$1", uid)
             return web.json_response({
-                "ok": True, "boom": False, "finished": True, "mineCol": mine_col,
+                "ok": True, "crashed": False, "finished": True,
                 "step": next_step, "winAmount": cur_win, "avail": new_avail
             })
 
@@ -693,13 +697,13 @@ async def api_cow(request: web.Request):
         async with db.acquire() as con:
             new_avail = await con.fetchval("select avail from users where id=$1", uid)
         return web.json_response({
-            "ok": True, "boom": False, "finished": False, "mineCol": mine_col,
+            "ok": True, "crashed": False, "finished": False,
             "step": next_step, "curWin": cur_win, "avail": new_avail
         })
 
     elif action == "cashout":
         if game["step"] == 0:
-            return web.json_response({"ok": False, "error": "Сделай хотя бы 1 шаг!"})
+            return web.json_response({"ok": False, "error": "Перейди хотя бы 1 полосу!"})
         win_amount = int(round(game["bet"] * COW_MULTS[game["step"] - 1]))
         cow_games.pop(uid, None)
         async with db.acquire() as con:
@@ -811,7 +815,6 @@ async def api_inventory_action(request: web.Request):
                 ginfo = GIFTS_CATALOG.get(item["gift_key"], {})
                 is_nft = bool(ginfo.get("is_nft", item["gift_key"] == "nft"))
                 if is_nft:
-                    # Для NFT генерируем счёт на оплату 25 реальных звёзд Telegram (XTR)
                     link = await bot_instance.create_invoice_link(
                         title=f"Комиссия за вывод {item['title']}",
                         description=f"Оплата комиссии {NFT_WITHDRAW_FEE_XTR} Telegram Stars для вывода NFT",
